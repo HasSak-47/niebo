@@ -66,7 +66,7 @@ impl Display for ExpressionKind {
             ExpressionKind::Call(a) => write!(f, "{}", a),
             ExpressionKind::Assignment(a, b) => write!(f, "({} = {})", a, b),
             ExpressionKind::StructInit(a) => write!(f, "{}", a),
-            ExpressionKind::Casting(a, b) => write!(f, "({} as {:?})", a, b),
+            ExpressionKind::Casting(a, b) => write!(f, "({} as {})", a, b),
         }
     }
 }

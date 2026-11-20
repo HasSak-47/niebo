@@ -427,7 +427,20 @@ mod test {
     use crate::ast::expressions::operations::*;
     use crate::ast::expressions::*;
     #[test]
-    fn test_operator_precedence() -> anyhow::Result<()> {
+    fn test_primitive_types() -> anyhow::Result<()> {
+        let k = TokenStream::parse(Rule::type_expr, "*const i32")?
+            .next()
+            .unwrap();
+        assert_eq!(k.as_rule(), Rule::type_expr);
+        let parsed = handle_type_expression(k)?;
+        let expected = TypeID::pointer(TypeID::int());
+
+        assert!(parsed == expected, "{parsed:?} != {expected:?}");
+
+        Ok(())
+    }
+    #[test]
+    fn test_operator_precedence_1() -> anyhow::Result<()> {
         let k = TokenStream::parse(Rule::expression, "a().b + c.d()")?
             .next()
             .unwrap();
@@ -438,6 +451,23 @@ mod test {
             BinaryOperator::Addition,
             Expression::member_access(Expression::call(Expression::identifier("a"), vec![]), "b"),
             Expression::method_call(Expression::identifier("c"), "d", vec![]),
+        );
+
+        assert!(parsed == expected, "{parsed} != {expected}");
+
+        return Ok(());
+    }
+    #[test]
+    fn test_operator_precedence_2() -> anyhow::Result<()> {
+        let k = TokenStream::parse(Rule::expression, "&a as *mut i32")?
+            .next()
+            .unwrap();
+        assert_eq!(k.as_rule(), Rule::expression);
+        let parsed = handle_expression(k)?;
+
+        let expected = Expression::casting_expression(
+            Expression::unary_operation(UnaryOperator::Ref, Expression::identifier("a")),
+            TypeID::mutable_pointer(TypeID::int()),
         );
 
         assert!(parsed == expected, "{parsed} != {expected}");

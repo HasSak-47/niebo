@@ -12,7 +12,7 @@ use crate::{
         intrinsic::IntrinsicKind,
         literal::Literal,
         loops::{LoopExpression, WhileLoop},
-        operations::{BinaryOperator, UnaryOperator},
+        operations::{BinaryOperator, UnaryOperation, UnaryOperator},
     },
     general::{naming::QualifiedNameSegment, types::typeid::TypeID},
 };
@@ -310,11 +310,14 @@ impl PartialOrd for Operation {
 
             (Operation::Unary(a), Operation::Unary(b)) => a.cmp(b),
             (Operation::Unary(_), Operation::Binary(_)) => std::cmp::Ordering::Greater,
+            (Operation::Unary(_), Operation::Casting(_)) => std::cmp::Ordering::Greater,
             (Operation::Unary(_), _) => std::cmp::Ordering::Equal,
 
             (Operation::Binary(a), Operation::Binary(b)) => a.cmp(b),
+            (Operation::Binary(_), Operation::Casting(_)) => std::cmp::Ordering::Greater,
             (Operation::Binary(_), _) => std::cmp::Ordering::Less,
-            (Operation::Casting(_), _) => std::cmp::Ordering::Less,
+
+            (Operation::Casting(_), _) => std::cmp::Ordering::Equal,
         })
     }
 }
@@ -335,6 +338,24 @@ impl ExpressionString {
     }
 }
 
+fn handle_expression_prefix<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Operation> {
+    assert_eq!(
+        pair.as_rule(),
+        Rule::expression_prefix,
+        "a non Rule::expression reached handle_expression: {:?}",
+        pair.as_rule()
+    );
+    let inner = pair.into_inner().next().unwrap();
+    match inner.as_rule() {
+        Rule::unary_operator_prefix => match inner.as_str() {
+            "&" => Ok(Operation::Unary(UnaryOperator::Ref)),
+            _ => unreachable!(),
+        },
+
+        _ => unreachable!(),
+    }
+}
+
 pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression> {
     assert_eq!(
         pair.as_rule(),
@@ -343,8 +364,19 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
         pair.as_rule()
     );
     let mut inner = pair.clone().into_inner();
+    let mut e_string = Vec::new();
+    while let Some(next) = inner.peek() {
+        if next.as_rule() != Rule::expression_prefix {
+            break;
+        }
+
+        e_string.push(ExpressionString::Oper(handle_expression_prefix(
+            inner.next().unwrap(),
+        )?));
+    }
+
     let next = inner.next().unwrap();
-    let prefix = match next.as_rule() {
+    let exp = match next.as_rule() {
         Rule::expression_priority => {
             let mut expr = next.into_inner();
             handle_expression(expr.next().unwrap())?
@@ -375,21 +407,6 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
             let block = Expression::block(handle_block_expression(inner.next().unwrap())?);
 
             Expression::while_(WhileLoop::new(condition, block))
-        }
-        Rule::prefix_unary_operation_expression => {
-            let mut inner = next.into_inner();
-            let oper = match inner.next().unwrap().as_str() {
-                "&" => UnaryOperator::Ref,
-                "!" => UnaryOperator::Not,
-                "*" => UnaryOperator::Deref,
-                "-" => UnaryOperator::Negation,
-                un => unreachable!("unreachable unary operator: {un:?}"),
-            };
-
-            return Ok(Expression::unary_operation(
-                oper,
-                handle_expression(inner.next().unwrap())?,
-            ));
         }
         Rule::struct_expression => {
             let mut s = StructInit::default();
@@ -429,8 +446,7 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
         postfix_rules.push(postfix);
     }
 
-    let mut e_string = Vec::new();
-    e_string.push(ExpressionString::Val(prefix));
+    e_string.push(ExpressionString::Val(exp));
     for p in postfix_rules {
         match p.as_rule() {
             Rule::binary_expression_postfix => {
@@ -476,6 +492,7 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
     let mut out_q: Vec<ExpressionString> = Vec::new();
     let mut op_st = Vec::new();
 
+    // reverse polish notatate
     for e in e_string {
         match e {
             ExpressionString::Val(v) => {

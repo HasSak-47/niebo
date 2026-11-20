@@ -109,7 +109,12 @@ impl Scope {
     }
     pub fn register_global(&mut self) {}
 
-    pub fn register_local(&mut self) {}
+    pub fn register_local(&mut self, name: &String, ty: TypeID) {
+        self.local
+            .last_mut()
+            .unwrap()
+            .insert(QualifiedName::from(name.clone()), ty);
+    }
 
     pub fn push_scope(&mut self) {
         self.local.push(HashMap::new());
@@ -274,7 +279,7 @@ impl Validator {
 
         v.trait_registry.insert(
             QualifiedName::from("core::ops::Ref"),
-            Self::generate_unary_operation("ref", TypeID::pointer(TypeID::self_())),
+            Self::generate_unary_operation("ref", TypeID::reference(TypeID::self_())),
         );
 
         // register the primitive types
@@ -313,11 +318,11 @@ impl Validator {
         return v;
     }
 
-    fn process_expression(&mut self, exp: &mut Expression) {
+    fn process_expression(&mut self, exp: &mut Expression) -> anyhow::Result<()> {
         if exp.ret_ty.is_some() {
-            return;
+            return Ok(());
         }
-        *exp = exp.simple_desugar();
+        // *exp = exp.simple_desugar();
         use crate::ast::expressions::ExpressionKind as EK;
         exp.ret_ty = Some(match &mut *exp.kind {
             EK::Literal(lit) => {
@@ -330,23 +335,28 @@ impl Validator {
                 }
             }
             EK::Identifier(id) => {
+                println!("{:#?}", self.scope);
+                println!("'{id}'");
                 if let Ok(ty) = self.scope.get_symbol_ty(id) {
                     ty
                     // if it cannot be found as a symbol it must be a trait definition + method
+                    // no it must not lmao
                 } else {
                     let mut trait_name = id.clone();
                     trait_name.pop();
                     let method_name = id.v.last().unwrap().ident.clone();
-                    let trait_ = self.trait_registry.get(&trait_name).unwrap();
+                    let trait_ = self
+                        .trait_registry
+                        .get(&trait_name)
+                        .expect(&format!("couldn't find trait: '{trait_name}'"));
                     let method = trait_.functions.get(&method_name).unwrap();
-                    for param in method.parameters {}
 
                     todo!()
                 }
             }
             EK::StructInit(init) => {
                 for param in &mut init.params {
-                    self.process_expression(&mut param.1);
+                    self.process_expression(&mut param.1)?;
                 }
                 let ty_id = TypeID::named(init.ident.clone());
                 if !self.ty_registry.types.contains_key(&ty_id) {
@@ -355,38 +365,70 @@ impl Validator {
                 ty_id
             }
             EK::Call(Call { called, parameters }) => {
-                self.process_expression(called);
+                self.process_expression(called)?;
                 for param in parameters {
-                    self.process_expression(param);
+                    self.process_expression(param)?;
                 }
                 called.ret_ty.clone().unwrap_or(TypeID::void())
             }
 
             EK::Block(block) => {
                 use crate::ast::statements::Statement as ST;
+                self.scope.push_scope();
                 for stmt in &mut block.statements {
                     match stmt {
-                        ST::Expression(exp) => self.process_expression(exp),
+                        ST::Definition(def) => self.process_definition(def)?,
+                        ST::Expression(exp) => self.process_expression(exp)?,
                         _ => {}
                     }
                 }
+                self.scope.pop_scope();
                 match block.statements.last_mut() {
                     Some(ST::Value(Some(val))) => {
-                        self.process_expression(val);
+                        self.process_expression(val)?;
                         val.ret_ty.clone().unwrap()
                     }
                     _ => TypeID::void(),
                 }
             }
             EK::Loop(loop_) => {
-                self.process_expression(&mut loop_.body);
+                self.process_expression(&mut loop_.body)?;
                 loop_.body.ret_ty.clone().unwrap_or(TypeID::void())
             }
+            EK::Casting(exp, ty_id) => {
+                self.process_expression(exp)?;
+                ty_id.clone()
+            }
+            EK::UnaryOperation(oper) => {
+                self.process_expression(&mut oper.operand)?;
+                let operand_ty = oper.operand.ret_ty.clone().unwrap();
+                let ty_data = &self.ty_registry.types[&operand_ty];
+                let operator = oper.operator.into_operation_call();
+                // shitty mapping from operator to the trait lmao
+                let oper_name =
+                    QualifiedName::from(format!("core::ops::{}", operator.get(0).ident));
+
+                if ty_data.traits.get(&oper_name).is_none() {
+                    anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
+                }
+                let trait_ = &self.trait_registry[&oper_name];
+                let ret_ty = trait_.functions[&operator.get(1).ident]
+                    .return_ty
+                    .clone()
+                    .unwrap();
+                if ret_ty == TypeID::self_() {
+                    operand_ty
+                } else {
+                    ret_ty
+                }
+            }
             td => todo!("{td:?}"),
-        })
+        });
+
+        return Ok(());
     }
 
-    fn process_definition(&mut self, def: &mut Definition) {
+    fn process_definition(&mut self, def: &mut Definition) -> anyhow::Result<()> {
         use crate::ast::DefinitionKind as DK;
         match &mut def.kind {
             DK::FunctionDefinition(func) => {
@@ -399,13 +441,13 @@ impl Validator {
                 use crate::ast::statements::Statement as ST;
                 for stmt in &mut func.body.statements {
                     match stmt {
-                        ST::Return(Some(exp)) => self.process_expression(exp),
+                        ST::Return(Some(exp)) => self.process_expression(exp)?,
                         ST::Return(None) => {}
                         ST::Definition(def) => {
-                            self.process_definition(def);
+                            self.process_definition(def)?;
                         }
                         ST::Expression(exp) => {
-                            self.process_expression(exp);
+                            self.process_expression(exp)?;
                         }
                         _ => todo!(),
                     }
@@ -414,14 +456,20 @@ impl Validator {
                 self.scope.pop_scope();
             }
             DK::Variable(var) => {
-                self.process_expression(&mut var.value);
+                self.process_expression(&mut var.value)?;
+                if var.ty.is_none() {
+                    var.ty = Some(var.value.ret_ty.clone().unwrap());
+                }
+                self.scope
+                    .register_local(&def.name, var.ty.clone().unwrap());
             }
             // do nothing on types, they are handled by the registry
             DK::Type(_) => {}
             td => {
                 todo!("{td:?}")
             }
-        }
+        };
+        return Ok(());
     }
 
     pub fn register_global_definition(&mut self, def: &Definition) -> anyhow::Result<()> {
@@ -463,7 +511,7 @@ impl Validator {
         }
 
         for def in &mut project.root_module.definitions {
-            self.process_definition(def);
+            self.process_definition(def)?;
         }
 
         return Ok(());

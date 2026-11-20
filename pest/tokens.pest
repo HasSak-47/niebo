@@ -67,11 +67,12 @@ statement = {
 
 expression_priority = { "(" ~ expression ~ ")" }
 expression = {
-    (expression_priority  | intrinsic_expression | struct_expression | if_expression | literal_expression | while_expression | for_expression | match_expression | loop_expression |  block_expression | prefix_unary_operation_expression | path ) ~ expression_postfix*
+    expression_prefix* ~ (expression_priority  | intrinsic_expression | struct_expression | if_expression | literal_expression | while_expression | for_expression | match_expression | loop_expression |  block_expression | path ) ~ expression_postfix*
 }
 
-prefix_unary_operation_expression = { prefix_unary_operator ~ expression }
-prefix_unary_operator             = { "-" | "!" | "++" | "--" | "*" | "&" }
+expression_prefix = { unary_operator_prefix }
+// prefix_unary_operation_expression = { prefix_unary_operator ~ expression }
+unary_operator_prefix             = { "-" | "!" | "++" | "--" | "*" | "&" }
 
 intrinsic_expression = { "@" ~ identifier ~ "(" ~ call_params? ~ ")" }
 if_expression       = { "if" ~ expression ~ block_expression ~ ("else" ~ (if_expression | block_expression))? }
@@ -208,7 +209,7 @@ function_type = { "fn" ~ "(" ~ type_params? ~ ")" ~ ("->" ~ type_expr)? }
 type_params   = { (type_expr ~ ",")* ~ type_expr ~ ","? }
 
 array_type             = { "[" ~ type_expr ~ "]" }
-pointer_type           = { "*" ~ type_expr }
+pointer_type           = { "*" ~ "const" ~ type_expr }
 mutable_pointer_type   = { "*" ~ "mut" ~ type_expr }
 reference_type         = { "&" ~ type_expr }
 mutable_reference_type = { "&" ~ "mut" ~ type_expr }

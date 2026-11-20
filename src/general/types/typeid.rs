@@ -64,6 +64,18 @@ pub enum TypeIDKind {
     Named(QualifiedName),
 }
 
+impl std::fmt::Display for TypeIDKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Primitive(PrimitiveTypeID::Int(prec)) => write!(f, "i{prec:?}")?,
+            Self::MutablePointer(ty) => write!(f, "*mut {}", ty.kind)?,
+            // too fucking lazyyy
+            other => write!(f, "{other:?}")?,
+        }
+        return Ok(());
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trait {
     functions: HashMap<String, FunctionType>,
@@ -73,6 +85,12 @@ pub struct Trait {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeID {
     pub kind: TypeIDKind,
+}
+
+impl std::fmt::Display for TypeID {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.kind)
+    }
 }
 
 impl From<(String, TypeID)> for Params {

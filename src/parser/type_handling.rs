@@ -145,6 +145,11 @@ pub fn handle_type_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TypeID
             let next = inner.next().unwrap();
             Ok(TypeID::mutable_reference(handle_type_expression(next)?))
         }
+        Rule::pointer_type => {
+            let mut inner = ty.into_inner();
+            let next = inner.next().unwrap();
+            Ok(TypeID::pointer(handle_type_expression(next)?))
+        }
         Rule::mutable_pointer_type => {
             let mut inner = ty.into_inner();
             let next = inner.next().unwrap();
