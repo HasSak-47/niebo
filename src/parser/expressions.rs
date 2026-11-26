@@ -12,7 +12,7 @@ use crate::{
         intrinsic::IntrinsicKind,
         literal::Literal,
         loops::{LoopExpression, WhileLoop},
-        operations::{BinaryOperator, UnaryOperation, UnaryOperator},
+        operations::{BinaryOperator, UnaryOperator},
     },
     general::{naming::QualifiedNameSegment, types::typeid::TypeID},
 };

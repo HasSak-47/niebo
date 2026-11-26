@@ -222,4 +222,10 @@ impl TypeShape {
             _ => false,
         }
     }
+
+    pub fn template(restrictions: Vec<QualifiedName>) -> TypeShape {
+        TypeShape {
+            kind: TypeKind::Template(TemplateID { restrictions }),
+        }
+    }
 }

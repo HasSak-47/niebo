@@ -271,6 +271,40 @@ impl TypeID {
             _ => false,
         }
     }
+
+    /**
+    If A type can be thought as a generic type
+    like:
+     * `*const i32` === `*const T | where T = i32`
+     * `i32[]` === `T[] | where T = i32`
+     */
+    pub fn is_template_like(&self) -> bool {
+        match &self.kind {
+            TypeIDKind::Pointer(_) => true,
+            TypeIDKind::MutablePointer(_) => true,
+            TypeIDKind::SelfT => true,
+            TypeIDKind::Reference(_) => true,
+            TypeIDKind::Array(_) => true,
+            TypeIDKind::Function(_) => true,
+            _ => false,
+        }
+    }
+
+    pub fn template(restrictions: Vec<QualifiedName>) -> TypeID {
+        TypeID {
+            kind: TypeIDKind::Template(TemplateID { restrictions }),
+        }
+    }
+
+    pub fn to_tempalte_like(&self) -> TypeID {
+        match &self.kind {
+            TypeIDKind::Pointer(_) => TypeID::pointer(TypeID::template(Vec::new())),
+            TypeIDKind::MutablePointer(_) => TypeID::mutable_pointer(TypeID::template(Vec::new())),
+            TypeIDKind::Reference(_) => TypeID::reference(TypeID::template(Vec::new())),
+            TypeIDKind::Array(_) => TypeID::array(TypeID::template(Vec::new())),
+            _ => Self::template(Vec::new()),
+        }
+    }
 }
 
 impl From<QualifiedName> for TypeID {

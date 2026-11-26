@@ -3,7 +3,7 @@ use pest::iterators::Pair;
 use crate::{
     ast::{Definition, Visibility},
     general::types::{
-        typeid::{PrimitiveTypeID, StructTypeID, TypeID},
+        typeid::{PrimitiveTypeID, TypeID},
         typeshape::TypeShape,
     },
     parser::*,

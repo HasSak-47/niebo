@@ -3,7 +3,11 @@ use std::collections::{HashMap, HashSet};
 use crate::{
     ast::{
         Definition,
-        expressions::{Expression, ExpressionKind, call::Call, operations::BinaryOperator},
+        expressions::{
+            Expression, ExpressionKind,
+            call::Call,
+            operations::{BinaryOperator, UnaryOperator},
+        },
         function::{FunctionDeclaration, FunctionDefinition},
         project::Project,
         traits::Trait,
@@ -19,9 +23,10 @@ use crate::{
 };
 
 /**
- * bare bones type information, that only exists to make sure that the code is type safe
- * will be a pain in the ass later cuz I didn't take into account templates
+bare bones type information, that only exists to make sure that the code is type safe
+will be a pain in the ass later cuz I didn't take into account templates
  */
+#[derive(Debug, Clone)]
 struct TypeData {
     shape: TypeShape,
     methods: HashMap<String, FunctionType>,
@@ -82,6 +87,26 @@ impl TypeData {
 #[derive(Default)]
 struct TypeRegistry {
     types: HashMap<TypeID, TypeData>,
+}
+
+impl TypeRegistry {
+    pub fn type_data(&self, id: &TypeID) -> TypeData {
+        if let Some(ty_data) = self.types.get(id).clone() {
+            let mut ty_data = ty_data.clone();
+            // should probably cache this bullshit lmao
+            if let Some(template_ty_data) = &self.types.get(&id.to_tempalte_like()) {
+                for trait_ in &template_ty_data.traits {
+                    ty_data.traits.insert(trait_.clone());
+                }
+            }
+
+            return ty_data;
+        }
+        if let Some(template_ty_data) = self.types.get(&id.to_tempalte_like()) {
+            return template_ty_data.clone();
+        }
+        panic!("type data not found for: {id:?}");
+    }
 }
 
 /**
@@ -225,15 +250,15 @@ impl Validator {
         return HashMap::from_iter([
             (
                 "Eq".to_string(),
-                Self::generate_binary_operation("add", TypeID::bool()),
+                Self::generate_binary_operation("eq", TypeID::bool()),
             ),
             (
                 "LEq".to_string(),
-                Self::generate_binary_operation("sub", TypeID::bool()),
+                Self::generate_binary_operation("leq", TypeID::bool()),
             ),
             (
                 "GEq".to_string(),
-                Self::generate_binary_operation("mul", TypeID::bool()),
+                Self::generate_binary_operation("geq", TypeID::bool()),
             ),
             (
                 "Les".to_string(),
@@ -277,11 +302,6 @@ impl Validator {
                 .insert(QualifiedName::from(format!("core::ops::{name}")), trait_);
         }
 
-        v.trait_registry.insert(
-            QualifiedName::from("core::ops::Ref"),
-            Self::generate_unary_operation("ref", TypeID::reference(TypeID::self_())),
-        );
-
         // register the primitive types
         // int register
         for bit_size in &[8, 16, 32, 64] {
@@ -315,6 +335,63 @@ impl Validator {
             },
         );
 
+        // template like register
+        // this is so ass
+        // TODO: simplify this bullshit
+        v.ty_registry.types.insert(
+            TypeID::template(Vec::new()),
+            TypeData {
+                shape: TypeShape::template(Vec::new()),
+                methods: HashMap::new(),
+                traits: HashSet::from_iter([]),
+            },
+        );
+
+        v.ty_registry.types.insert(
+            TypeID::array(TypeID::template(Vec::new())),
+            TypeData {
+                shape: TypeShape::template(Vec::new()),
+                methods: HashMap::new(),
+                traits: HashSet::from_iter([]),
+            },
+        );
+
+        v.ty_registry.types.insert(
+            TypeID::pointer(TypeID::template(Vec::new())),
+            TypeData {
+                shape: TypeShape::template(Vec::new()),
+                methods: HashMap::new(),
+                traits: HashSet::from_iter([]),
+            },
+        );
+
+        v.ty_registry.types.insert(
+            TypeID::mutable_pointer(TypeID::template(Vec::new())),
+            TypeData {
+                shape: TypeShape::template(Vec::new()),
+                methods: HashMap::new(),
+                traits: HashSet::from_iter([]),
+            },
+        );
+
+        v.ty_registry.types.insert(
+            TypeID::reference(TypeID::template(Vec::new())),
+            TypeData {
+                shape: TypeShape::template(Vec::new()),
+                methods: HashMap::new(),
+                traits: HashSet::from_iter([]),
+            },
+        );
+
+        v.ty_registry.types.insert(
+            TypeID::mutable_reference(TypeID::template(Vec::new())),
+            TypeData {
+                shape: TypeShape::template(Vec::new()),
+                methods: HashMap::new(),
+                traits: HashSet::from_iter([]),
+            },
+        );
+
         return v;
     }
 
@@ -335,8 +412,6 @@ impl Validator {
                 }
             }
             EK::Identifier(id) => {
-                println!("{:#?}", self.scope);
-                println!("'{id}'");
                 if let Ok(ty) = self.scope.get_symbol_ty(id) {
                     ty
                     // if it cannot be found as a symbol it must be a trait definition + method
@@ -402,7 +477,48 @@ impl Validator {
             EK::UnaryOperation(oper) => {
                 self.process_expression(&mut oper.operand)?;
                 let operand_ty = oper.operand.ret_ty.clone().unwrap();
-                let ty_data = &self.ty_registry.types[&operand_ty];
+                match oper.operator {
+                    // special unary case
+                    UnaryOperator::Ref => TypeID::reference(operand_ty),
+                    _ => {
+                        let ty_data = &self.ty_registry.type_data(&operand_ty);
+                        let operator = oper.operator.into_operation_call();
+                        // shitty mapping from operator to the trait lmao
+                        let oper_name =
+                            QualifiedName::from(format!("core::ops::{}", operator.get(0).ident));
+
+                        if ty_data.traits.get(&oper_name).is_none() {
+                            anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
+                        }
+                        let trait_ = &self.trait_registry[&oper_name];
+                        let ret_ty = trait_.functions[&operator.get(1).ident]
+                            .return_ty
+                            .clone()
+                            .unwrap();
+                        if ret_ty == TypeID::self_() {
+                            operand_ty
+                        } else {
+                            ret_ty
+                        }
+                    }
+                }
+            }
+            EK::If(conditional) => {
+                self.process_expression(&mut conditional.condition)?;
+                self.process_expression(&mut conditional.then)?;
+                if let Some(else_) = &mut conditional.else_ {
+                    self.process_expression(else_)?;
+                    assert!(conditional.then.ret_ty == else_.ret_ty);
+                }
+
+                conditional.condition.ret_ty.clone().unwrap()
+            }
+            EK::BinaryOperation(oper) => {
+                self.process_expression(&mut oper.operands[0])?;
+                self.process_expression(&mut oper.operands[1])?;
+
+                let operand_ty = oper.operands[0].ret_ty.clone().unwrap();
+                let ty_data = &self.ty_registry.type_data(&operand_ty);
                 let operator = oper.operator.into_operation_call();
                 // shitty mapping from operator to the trait lmao
                 let oper_name =
@@ -412,7 +528,10 @@ impl Validator {
                     anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
                 }
                 let trait_ = &self.trait_registry[&oper_name];
-                let ret_ty = trait_.functions[&operator.get(1).ident]
+                let ret_ty = trait_
+                    .functions
+                    .get(&operator.get(1).ident)
+                    .expect(&format!("could not find: {}", operator.get(1).ident))
                     .return_ty
                     .clone()
                     .unwrap();

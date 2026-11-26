@@ -1,9 +1,9 @@
-use std::fmt::Debug;
+use std::{collections::HashMap, fmt::Debug};
 
 #[derive(Default, Clone, PartialEq, Eq, Hash)]
 pub struct QualifiedNameSegment {
     pub ident: String,
-    pub template_spec: Vec<QualifiedName>,
+    pub template_spec: Vec<(String, Vec<QualifiedName>)>,
 }
 
 impl std::fmt::Display for QualifiedNameSegment {
@@ -19,11 +19,17 @@ impl QualifiedNameSegment {
 
     pub fn mangle(&self) -> String {
         let mut template_extra = String::new();
-        for a in &self.template_spec {
-            template_extra.push_str("_");
-            template_extra = a.mangle();
+        for (_, restrictions) in &self.template_spec {
+            for restriction in restrictions {
+                template_extra.push_str("_");
+                template_extra = restriction.mangle();
+            }
         }
         return format!("_mange_{}_", self.ident);
+    }
+
+    pub fn get_ident(&self) -> &String {
+        &self.ident
     }
 }
 
