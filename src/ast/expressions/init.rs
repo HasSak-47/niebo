@@ -1,15 +1,24 @@
 use std::fmt::Display;
 
-use crate::{ast::expressions::Expression, general::naming::QualifiedName};
+use crate::{ast::expressions::Expression, general::types::typeid::TypeID};
 
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StructInit {
-    pub ident: QualifiedName,
+    pub id: TypeID,
     pub params: Vec<(String, Expression)>,
+}
+
+impl StructInit {
+    pub fn new(id: TypeID) -> Self {
+        Self {
+            id,
+            params: Vec::new(),
+        }
+    }
 }
 
 impl Display for StructInit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {{ {:?} }}", self.ident, self.params)
+        write!(f, "{} {{ {:?} }}", self.id, self.params)
     }
 }

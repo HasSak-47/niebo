@@ -62,8 +62,21 @@ pub fn handle_fn_params<'a>(
     return Ok(builder);
 }
 
-pub fn handle_template_def<'a>(_pair: Pair<'a, Rule>) -> anyhow::Result<()> {
-    todo!()
+pub fn handle_template_def<'a>(
+    pair: Pair<'a, Rule>,
+) -> anyhow::Result<Vec<(String, Vec<QualifiedName>)>> {
+    assert_eq!(pair.as_rule(), Rule::template_def);
+    let mut templates = Vec::new();
+    for template in pair.into_inner() {
+        assert_eq!(template.as_rule(), Rule::template_ident);
+        let mut inner = template.into_inner();
+        let ident = inner.next().unwrap().as_str().to_string();
+        let restrictions = inner
+            .map(handle_qualified_name)
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        templates.push((ident, restrictions));
+    }
+    Ok(templates)
 }
 
 pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<FunctionBuilder> {
@@ -210,20 +223,27 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
     Ok(Definition {
         kind: DefinitionKind::Trait(crate::ast::traits::Trait { functions }),
         visibility: Visibility::Public,
-        name: ident,
+        name: ident.into(),
     })
 }
 
 pub fn handle_path_ident<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<QualifiedNameSegment> {
     let mut inner = pair.into_inner();
     let ident = inner.next().unwrap().as_str().to_string();
-    if let Some(_) = inner.next() {
-        todo!("handle template specialization");
-    }
+    let template_spec = inner
+        .next()
+        .map(|specialization| {
+            specialization
+                .into_inner()
+                .map(handle_qualified_name)
+                .collect::<anyhow::Result<Vec<_>>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
 
     return Ok(QualifiedNameSegment {
         ident,
-        template_spec: vec![],
+        template_spec,
     });
 }
 
@@ -293,7 +313,14 @@ pub fn handle_trait_implementation<'a>(
 ) -> anyhow::Result<TraitImplementation> {
     assert_eq!(pair.as_rule(), Rule::trait_implementation);
     let mut inner = pair.into_inner();
-    let target = handle_qualified_name(inner.next().unwrap())?;
+    let first = inner.next().unwrap();
+    let (templates, target_pair) = if first.as_rule() == Rule::template_def {
+        (handle_template_def(first)?, inner.next().unwrap())
+    } else {
+        (Vec::new(), first)
+    };
+    let mut target = handle_type_expression(target_pair)?;
+    replace_template_parameters(&mut target, &templates);
     let trait_path = handle_qualified_name(inner.next().unwrap())?;
     let mut definitions = Vec::new();
 
@@ -304,26 +331,58 @@ pub fn handle_trait_implementation<'a>(
     Ok(TraitImplementation {
         trait_path,
         target,
+        templates,
         definitions,
     })
 }
 
-pub fn handle_module_definition<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Definition> {
-    assert_eq!(pair.as_rule(), Rule::module_definition);
-    let mut inner = pair.into_inner();
-    let ident = inner.next().unwrap();
-
-    if inner.next().is_some() {
-        todo!("handle infile module");
+fn replace_template_parameters(ty: &mut TypeID, templates: &[(String, Vec<QualifiedName>)]) {
+    use crate::general::types::typeid::TypeIDKind;
+    match &mut ty.kind {
+        TypeIDKind::Named(name) if name.len() == 1 => {
+            if let Some((_, restrictions)) = templates
+                .iter()
+                .find(|(ident, _)| ident == &name.get(0).ident)
+            {
+                *ty = TypeID::template(restrictions.clone());
+            }
+        }
+        TypeIDKind::Array(inner)
+        | TypeIDKind::Pointer(inner)
+        | TypeIDKind::MutablePointer(inner)
+        | TypeIDKind::Reference(inner)
+        | TypeIDKind::MutableReference(inner) => {
+            replace_template_parameters(inner, templates);
+        }
+        _ => {}
     }
-
-    let mut md = Module::new();
-    md.kind = ModuleKind::ExFile;
-
-    return Ok(Definition::module(ident.as_str(), md));
 }
 
-pub fn handle_definition<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Definition> {
+pub fn handle_module_definition<'a>(
+    pair: Pair<'a, Rule>,
+    namespace: &QualifiedName,
+) -> anyhow::Result<Definition> {
+    assert_eq!(pair.as_rule(), Rule::module_definition);
+    let mut inner = pair.into_inner();
+    let ident = inner.next().unwrap().as_str().to_string();
+    let name = namespace.joined(ident);
+    let md = if let Some(stream) = inner.next() {
+        parse_stream(stream, &name)?
+    } else {
+        let mut md = Module::new();
+        md.kind = ModuleKind::ExFile;
+        md
+    };
+
+    let mut definition = Definition::module("", md);
+    definition.name = name;
+    return Ok(definition);
+}
+
+pub fn handle_definition<'a>(
+    pair: Pair<'a, Rule>,
+    namespace: &QualifiedName,
+) -> anyhow::Result<Definition> {
     assert_eq!(
         pair.as_rule(),
         Rule::definition,
@@ -340,17 +399,17 @@ pub fn handle_definition<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Definition>
     };
 
     let next = inner.next().unwrap();
-    return match next.as_rule() {
+    let mut definition = match next.as_rule() {
         Rule::type_definition => handle_type_definitions(next),
         Rule::fn_definition => handle_fn_definitions(next),
         Rule::trait_definition => handle_trait_definitions(next),
-        Rule::module_definition => handle_module_definition(next),
+        Rule::module_definition => handle_module_definition(next, namespace),
         un => unreachable!("{un:?}"),
-    }
-    .and_then(|mut k| {
-        k.visibility = vis;
-        Ok(k)
-    });
+    }?;
+    definition.visibility = vis;
+    let local_name = definition.name.last().unwrap().clone();
+    definition.name = namespace.joined(local_name);
+    return Ok(definition);
 }
 
 pub fn handle_c_imports<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Vec<Import>> {
@@ -382,20 +441,13 @@ pub fn handle_imports<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Vec<Import>> {
     };
 }
 
-pub fn parse_module<S: AsRef<str>>(txt: S) -> anyhow::Result<Module> {
+fn parse_stream(pair: Pair<'_, Rule>, namespace: &QualifiedName) -> anyhow::Result<Module> {
+    assert_eq!(pair.as_rule(), Rule::stream);
     let mut md = Module::new();
-    let ts = TokenStream::parse(Rule::module, txt.as_ref())?
-        .into_iter()
-        .next()
-        .unwrap()
-        .into_inner()
-        .next()
-        .unwrap()
-        .into_inner();
-    for t in ts {
+    for t in pair.into_inner() {
         match t.as_rule() {
             Rule::definition => {
-                md.definitions.push(handle_definition(t)?);
+                md.definitions.push(handle_definition(t, namespace)?);
             }
             Rule::import => {
                 md.imports.extend(handle_imports(t)?);
@@ -417,6 +469,23 @@ pub fn parse_module<S: AsRef<str>>(txt: S) -> anyhow::Result<Module> {
     return Ok(md);
 }
 
+pub fn parse_module_with_namespace<S: AsRef<str>>(
+    txt: S,
+    namespace: &QualifiedName,
+) -> anyhow::Result<Module> {
+    let stream = TokenStream::parse(Rule::module, txt.as_ref())?
+        .next()
+        .unwrap()
+        .into_inner()
+        .next()
+        .unwrap();
+    parse_stream(stream, namespace)
+}
+
+pub fn parse_module<S: AsRef<str>>(txt: S) -> anyhow::Result<Module> {
+    parse_module_with_namespace(txt, &QualifiedName::new())
+}
+
 #[cfg(test)]
 mod test {
     use anyhow::bail;
@@ -436,6 +505,22 @@ mod test {
         let expected = TypeID::pointer(TypeID::int());
 
         assert!(parsed == expected, "{parsed:?} != {expected:?}");
+
+        Ok(())
+    }
+
+    #[test]
+    fn self_type_is_not_a_named_type() -> anyhow::Result<()> {
+        let self_type = TokenStream::parse(Rule::type_expr, "Self")?.next().unwrap();
+        assert_eq!(handle_type_expression(self_type)?, TypeID::self_());
+
+        let qualified = TokenStream::parse(Rule::type_expr, "some_module::Self")?
+            .next()
+            .unwrap();
+        assert_eq!(
+            handle_type_expression(qualified)?,
+            TypeID::named(QualifiedName::from("some_module::Self"))
+        );
 
         Ok(())
     }
@@ -573,14 +658,42 @@ mod test {
 
     #[test]
     fn test_extend_impl() -> anyhow::Result<()> {
-        TokenStream::parse(
+        let pair = TokenStream::parse(
             Rule::trait_implementation,
             "extend Vec2 as Add<Vec2> {
     fn add(other: Vec2) -> Vec2 {
         return self;
     }
 }",
-        )?;
+        )?
+        .next()
+        .unwrap();
+        let implementation = handle_trait_implementation(pair)?;
+        assert!(implementation.templates.is_empty());
+        assert_eq!(
+            implementation.target,
+            TypeID::named(QualifiedName::from("Vec2"))
+        );
+        assert_eq!(implementation.trait_path.to_string(), "Add<Vec2>");
+
+        let pair = TokenStream::parse(
+            Rule::trait_implementation,
+            "extend<T: Copy> *const T as Eq {
+                fn eq(self: *const T, other: *const T) -> bool { return true; }
+            }",
+        )?
+        .next()
+        .unwrap();
+        let implementation = handle_trait_implementation(pair)?;
+        assert_eq!(
+            implementation.templates,
+            vec![("T".to_string(), vec![QualifiedName::from("Copy")])]
+        );
+        assert_eq!(
+            implementation.target,
+            TypeID::pointer(TypeID::template(vec![QualifiedName::from("Copy")]))
+        );
+        assert_eq!(implementation.trait_path, QualifiedName::from("Eq"));
 
         Ok(())
     }
@@ -706,6 +819,32 @@ mod test {
         assert!(module.imports.iter().all(|import| !import.c_import));
         assert_eq!(format!("{:?}", module.imports[0].path), "core::i32");
         assert_eq!(format!("{:?}", module.imports[1].path), "core::traits");
+
+        Ok(())
+    }
+
+    #[test]
+    fn definitions_are_qualified_by_nested_modules() -> anyhow::Result<()> {
+        let namespace = QualifiedName::from("project");
+        let module = parse_module_with_namespace(
+            "lib foo { lib bar { inter Baz { fn baz(self: Self) -> Self; } } }",
+            &namespace,
+        )?;
+
+        let foo = &module.definitions[0];
+        assert_eq!(foo.name.to_string(), "project::foo");
+        let DefinitionKind::Module(foo_module) = &foo.kind else {
+            unreachable!()
+        };
+        let bar = &foo_module.definitions[0];
+        assert_eq!(bar.name.to_string(), "project::foo::bar");
+        let DefinitionKind::Module(bar_module) = &bar.kind else {
+            unreachable!()
+        };
+        assert_eq!(
+            bar_module.definitions[0].name.to_string(),
+            "project::foo::bar::Baz"
+        );
 
         Ok(())
     }

@@ -23,7 +23,7 @@ impl TraitBuilder {
                 functions: self.functions,
             }),
             visibility: self.visibility,
-            name: self.ident,
+            name: self.ident.into(),
         }
     }
 }

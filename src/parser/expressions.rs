@@ -409,9 +409,9 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
             Expression::while_(WhileLoop::new(condition, block))
         }
         Rule::struct_expression => {
-            let mut s = StructInit::default();
             let mut inner = next.into_inner();
-            s.ident = handle_qualified_name(inner.next().unwrap())?;
+            let ty_id = handle_type_expression(inner.next().unwrap())?;
+            let mut s = StructInit::new(ty_id);
 
             for i in inner {
                 let mut named_field = i.into_inner();

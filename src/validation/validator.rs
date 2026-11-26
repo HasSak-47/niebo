@@ -2,20 +2,21 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     ast::{
-        Definition,
+        Definition, DefinitionKind,
         expressions::{
             Expression, ExpressionKind,
             call::Call,
             operations::{BinaryOperator, UnaryOperator},
         },
-        function::{FunctionDeclaration, FunctionDefinition},
+        function::FunctionDefinition,
+        module::Module,
         project::Project,
         traits::Trait,
     },
     general::{
         naming::QualifiedName,
         types::{
-            typeid::{FunctionType, TypeID},
+            typeid::{FunctionType, TypeID, TypeIDKind},
             typeshape::TypeShape,
         },
     },
@@ -42,28 +43,11 @@ impl TypeData {
         };
     }
 
-    pub fn generate_arithmetic_traits() -> HashSet<QualifiedName> {
-        return HashSet::from_iter([
-            QualifiedName::from("core::ops::Add"),
-            QualifiedName::from("core::ops::Sub"),
-            QualifiedName::from("core::ops::Mul"),
-            QualifiedName::from("core::ops::Div"),
-            QualifiedName::from("core::ops::Mod"),
-            QualifiedName::from("core::ops::Neg"),
-            QualifiedName::from("core::ops::Eq"),
-            QualifiedName::from("core::ops::Neq"),
-            QualifiedName::from("core::ops::Leq"),
-            QualifiedName::from("core::ops::Geq"),
-            QualifiedName::from("core::ops::Le"),
-            QualifiedName::from("core::ops::Ge"),
-        ]);
-    }
-
     pub fn generate_int(prec: usize) -> TypeData {
         return TypeData {
             shape: TypeShape::int_p(prec),
             methods: HashMap::new(),
-            traits: Self::generate_arithmetic_traits(),
+            traits: HashSet::new(),
         };
     }
 
@@ -71,7 +55,7 @@ impl TypeData {
         return TypeData {
             shape: TypeShape::uint_p(prec),
             methods: HashMap::new(),
-            traits: Self::generate_arithmetic_traits(),
+            traits: HashSet::new(),
         };
     }
 
@@ -79,12 +63,12 @@ impl TypeData {
         return TypeData {
             shape: TypeShape::float_p(prec),
             methods: HashMap::new(),
-            traits: Self::generate_arithmetic_traits(),
+            traits: HashSet::new(),
         };
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 struct TypeRegistry {
     types: HashMap<TypeID, TypeData>,
 }
@@ -134,11 +118,8 @@ impl Scope {
     }
     pub fn register_global(&mut self) {}
 
-    pub fn register_local(&mut self, name: &String, ty: TypeID) {
-        self.local
-            .last_mut()
-            .unwrap()
-            .insert(QualifiedName::from(name.clone()), ty);
+    pub fn register_local(&mut self, name: &QualifiedName, ty: TypeID) {
+        self.local.last_mut().unwrap().insert(name.clone(), ty);
     }
 
     pub fn push_scope(&mut self) {
@@ -150,158 +131,151 @@ impl Scope {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Validator {
     ty_registry: TypeRegistry,
     trait_registry: HashMap<QualifiedName, Trait>,
     scope: Scope,
+    current_namespace: QualifiedName,
+    current_imports: Vec<QualifiedName>,
 }
 
 impl Validator {
-    // --- begin fuckass trait definitions ---
-    fn generate_unary_operation<S: ToString>(name: S, return_ty: TypeID) -> Trait {
-        let name = name.to_string();
-        let mut t = Trait {
-            functions: HashMap::new(),
-        };
-        t.functions.insert(
-            name,
-            FunctionDeclaration {
-                constant: false,
-                return_ty: Some(return_ty),
-                parameters: vec![("self".to_string(), TypeID::self_())],
-            },
-        );
+    fn resolve_type_name(&self, name: &QualifiedName) -> anyhow::Result<QualifiedName> {
+        if self
+            .ty_registry
+            .types
+            .contains_key(&TypeID::named(name.clone()))
+        {
+            return Ok(name.clone());
+        }
 
-        return t;
+        let mut namespace = self.current_namespace.clone();
+        loop {
+            let mut candidate = namespace.clone();
+            candidate.v.extend(name.v.iter().cloned());
+            if self
+                .ty_registry
+                .types
+                .contains_key(&TypeID::named(candidate.clone()))
+            {
+                return Ok(candidate);
+            }
+            if namespace.len() == 0 {
+                break;
+            }
+            namespace.pop();
+        }
+
+        let matches: Vec<_> = self
+            .current_imports
+            .iter()
+            .filter(|import| import.last() == name.last())
+            .cloned()
+            .collect();
+        match matches.as_slice() {
+            [resolved]
+                if self
+                    .ty_registry
+                    .types
+                    .contains_key(&TypeID::named(resolved.clone())) =>
+            {
+                Ok(resolved.clone())
+            }
+            [] => anyhow::bail!(
+                "cannot resolve type `{name}` from namespace `{}`",
+                self.current_namespace
+            ),
+            _ => anyhow::bail!("ambiguous imported type `{name}`"),
+        }
     }
 
-    fn generate_binary_operation<S: ToString>(name: S, return_ty: TypeID) -> Trait {
-        let name = name.to_string();
-        let mut t = Trait {
-            functions: HashMap::new(),
-        };
-        t.functions.insert(
-            name,
-            FunctionDeclaration {
-                constant: false,
-                return_ty: Some(return_ty),
-                parameters: vec![
-                    ("self".to_string(), TypeID::self_()),
-                    ("other".to_string(), TypeID::self_()),
-                ],
-            },
-        );
-
-        return t;
+    fn resolve_type_id(&self, ty: &mut TypeID) -> anyhow::Result<()> {
+        match &mut ty.kind {
+            TypeIDKind::Named(name) => *name = self.resolve_type_name(name)?,
+            TypeIDKind::Array(inner)
+            | TypeIDKind::Pointer(inner)
+            | TypeIDKind::MutablePointer(inner)
+            | TypeIDKind::Reference(inner)
+            | TypeIDKind::MutableReference(inner) => self.resolve_type_id(inner)?,
+            TypeIDKind::Struct(data) => {
+                for (_, member) in &mut data.members {
+                    self.resolve_type_id(member)?;
+                }
+            }
+            TypeIDKind::Union(data) => {
+                for (_, member) in &mut data.members {
+                    self.resolve_type_id(member)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
-    fn generate_unary_arithmetic_operation<S: ToString>(name: S) -> Trait {
-        return Self::generate_unary_operation(name, TypeID::bool());
+    fn resolve_imported_name(path: &QualifiedName, module: &Module) -> QualifiedName {
+        if path.len() != 1 {
+            return path.clone();
+        }
+
+        module
+            .imports
+            .iter()
+            .find(|import| {
+                !import.c_import
+                    && import.path.last().map(|part| &part.ident)
+                        == path.last().map(|part| &part.ident)
+            })
+            .map(|import| import.path.clone())
+            .unwrap_or_else(|| path.clone())
     }
 
-    fn generate_binary_arithmetic_operation<S: ToString>(name: S) -> Trait {
-        return Self::generate_binary_operation(name, TypeID::self_());
-    }
+    fn register_module(&mut self, module: &Module) -> anyhow::Result<()> {
+        for definition in &module.definitions {
+            match &definition.kind {
+                DefinitionKind::Module(child) => self.register_module(child)?,
+                DefinitionKind::Trait(trait_) => {
+                    self.trait_registry
+                        .insert(definition.name.clone(), trait_.clone());
+                }
+                DefinitionKind::Type(type_shape) => {
+                    self.ty_registry.types.insert(
+                        TypeID::named(definition.name.clone()),
+                        TypeData {
+                            shape: type_shape.clone(),
+                            methods: HashMap::new(),
+                            traits: HashSet::new(),
+                        },
+                    );
+                }
+                _ => self.register_global_definition(definition)?,
+            }
+        }
 
-    fn generate_binary_arithmetic_operations() -> HashMap<String, Trait> {
-        return HashMap::from_iter([
-            (
-                "Add".to_string(),
-                Self::generate_binary_arithmetic_operation("add"),
-            ),
-            (
-                "Sub".to_string(),
-                Self::generate_binary_arithmetic_operation("sub"),
-            ),
-            (
-                "Mul".to_string(),
-                Self::generate_binary_arithmetic_operation("mul"),
-            ),
-            (
-                "Div".to_string(),
-                Self::generate_binary_arithmetic_operation("div"),
-            ),
-            (
-                "Mod".to_string(),
-                Self::generate_binary_arithmetic_operation("mod"),
-            ),
-        ]);
-    }
+        for implementation in &module.trait_impls {
+            let trait_name = Self::resolve_imported_name(&implementation.trait_path, module);
+            if !self.trait_registry.contains_key(&trait_name) {
+                anyhow::bail!("implementation refers to unknown trait: {trait_name}");
+            }
 
-    fn generate_unary_arithmetic_operations() -> HashMap<String, Trait> {
-        return HashMap::from_iter([
-            (
-                "Neg".to_string(),
-                Self::generate_unary_arithmetic_operation("neg"),
-            ),
-            (
-                "Inc".to_string(),
-                Self::generate_unary_arithmetic_operation("inc"),
-            ),
-            (
-                "Dec".to_string(),
-                Self::generate_unary_arithmetic_operation("dec"),
-            ),
-        ]);
-    }
+            let type_data = self
+                .ty_registry
+                .types
+                .get_mut(&implementation.target)
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "implementation target is not registered: {}",
+                        implementation.target
+                    )
+                })?;
+            type_data.traits.insert(trait_name);
+        }
 
-    fn generate_binary_boolean_operations() -> HashMap<String, Trait> {
-        return HashMap::from_iter([
-            (
-                "Eq".to_string(),
-                Self::generate_binary_operation("eq", TypeID::bool()),
-            ),
-            (
-                "LEq".to_string(),
-                Self::generate_binary_operation("leq", TypeID::bool()),
-            ),
-            (
-                "GEq".to_string(),
-                Self::generate_binary_operation("geq", TypeID::bool()),
-            ),
-            (
-                "Les".to_string(),
-                Self::generate_binary_operation("les", TypeID::bool()),
-            ),
-            (
-                "Gre".to_string(),
-                Self::generate_binary_operation("gre", TypeID::bool()),
-            ),
-        ]);
+        Ok(())
     }
-
-    fn generate_unary_boolean_operations() -> HashMap<String, Trait> {
-        return HashMap::from_iter([(
-            "Not".to_string(),
-            Self::generate_unary_operation("not", TypeID::bool()),
-        )]);
-    }
-    // --- end fuckass trait definitions ---
 
     pub fn new() -> Validator {
         let mut v = Validator::default();
-        // register the operator traits
-        for (name, trait_) in Self::generate_unary_arithmetic_operations() {
-            v.trait_registry
-                .insert(QualifiedName::from(format!("core::ops::{name}")), trait_);
-        }
-
-        for (name, trait_) in Self::generate_binary_arithmetic_operations() {
-            v.trait_registry
-                .insert(QualifiedName::from(format!("core::ops::{name}")), trait_);
-        }
-
-        for (name, trait_) in Self::generate_unary_boolean_operations() {
-            v.trait_registry
-                .insert(QualifiedName::from(format!("core::ops::{name}")), trait_);
-        }
-
-        for (name, trait_) in Self::generate_binary_boolean_operations() {
-            v.trait_registry
-                .insert(QualifiedName::from(format!("core::ops::{name}")), trait_);
-        }
-
         // register the primitive types
         // int register
         for bit_size in &[8, 16, 32, 64] {
@@ -433,11 +407,11 @@ impl Validator {
                 for param in &mut init.params {
                     self.process_expression(&mut param.1)?;
                 }
-                let ty_id = TypeID::named(init.ident.clone());
-                if !self.ty_registry.types.contains_key(&ty_id) {
-                    todo!();
+                self.resolve_type_id(&mut init.id)?;
+                if !self.ty_registry.types.contains_key(&init.id) {
+                    anyhow::bail!("ty is not registered: {}", init.id);
                 }
-                ty_id
+                init.id.clone()
             }
             EK::Call(Call { called, parameters }) => {
                 self.process_expression(called)?;
@@ -485,7 +459,7 @@ impl Validator {
                         let operator = oper.operator.into_operation_call();
                         // shitty mapping from operator to the trait lmao
                         let oper_name =
-                            QualifiedName::from(format!("core::ops::{}", operator.get(0).ident));
+                            QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
 
                         if ty_data.traits.get(&oper_name).is_none() {
                             anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
@@ -522,7 +496,7 @@ impl Validator {
                 let operator = oper.operator.into_operation_call();
                 // shitty mapping from operator to the trait lmao
                 let oper_name =
-                    QualifiedName::from(format!("core::ops::{}", operator.get(0).ident));
+                    QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
 
                 if ty_data.traits.get(&oper_name).is_none() {
                     anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
@@ -541,6 +515,20 @@ impl Validator {
                     ret_ty
                 }
             }
+            EK::Assignment(a, b) => {
+                self.process_expression(a)?;
+                self.process_expression(b)?;
+                if a.ret_ty.as_ref().unwrap() != b.ret_ty.as_ref().unwrap() {
+                    anyhow::bail!(
+                        "assigment {a} = {b} has different ret types {} {}",
+                        a.ret_ty.as_ref().unwrap(),
+                        b.ret_ty.as_ref().unwrap()
+                    );
+                };
+
+                a.ret_ty.as_ref().unwrap().clone()
+            }
+
             td => todo!("{td:?}"),
         });
 
@@ -549,8 +537,15 @@ impl Validator {
 
     fn process_definition(&mut self, def: &mut Definition) -> anyhow::Result<()> {
         use crate::ast::DefinitionKind as DK;
+        let definition_name = def.name.clone();
         match &mut def.kind {
             DK::FunctionDefinition(func) => {
+                for (_, ty) in &mut func.decl.parameters {
+                    self.resolve_type_id(ty)?;
+                }
+                if let Some(return_ty) = &mut func.decl.return_ty {
+                    self.resolve_type_id(return_ty)?;
+                }
                 self.scope.push_scope();
                 let local_scope = self.scope.local.last_mut().unwrap();
                 for (name, ty) in &func.decl.parameters {
@@ -575,6 +570,9 @@ impl Validator {
                 self.scope.pop_scope();
             }
             DK::Variable(var) => {
+                if let Some(ty) = &mut var.ty {
+                    self.resolve_type_id(ty)?;
+                }
                 self.process_expression(&mut var.value)?;
                 if var.ty.is_none() {
                     var.ty = Some(var.value.ret_ty.clone().unwrap());
@@ -584,6 +582,25 @@ impl Validator {
             }
             // do nothing on types, they are handled by the registry
             DK::Type(_) => {}
+            DK::Trait(_) => {}
+            DK::Module(module) => {
+                let previous_namespace =
+                    std::mem::replace(&mut self.current_namespace, definition_name);
+                let previous_imports = std::mem::replace(
+                    &mut self.current_imports,
+                    module
+                        .imports
+                        .iter()
+                        .filter(|import| !import.c_import)
+                        .map(|import| import.path.clone())
+                        .collect(),
+                );
+                for definition in &mut module.definitions {
+                    self.process_definition(definition)?;
+                }
+                self.current_namespace = previous_namespace;
+                self.current_imports = previous_imports;
+            }
             td => {
                 todo!("{td:?}")
             }
@@ -593,7 +610,7 @@ impl Validator {
 
     pub fn register_global_definition(&mut self, def: &Definition) -> anyhow::Result<()> {
         use crate::ast::DefinitionKind as DK;
-        let name = def.name.clone().into();
+        let name = def.name.clone();
         match &def.kind {
             DK::Type(ty_def) => {
                 let ty = TypeID::named(name);
@@ -606,6 +623,7 @@ impl Validator {
             DK::FunctionC(func) => {
                 self.scope.global.insert(name, func.into_type());
             }
+            DK::Trait(_) | DK::Module(_) => {}
             td => todo!("{td:?}"),
         }
         return Ok(());
@@ -616,6 +634,20 @@ impl Validator {
         mut project: Project,
         ccache: &mut CCache<'a>,
     ) -> anyhow::Result<()> {
+        for dependency in project.external_projects.values() {
+            self.register_module(&dependency.root_module)?;
+        }
+        self.register_module(&project.root_module)?;
+
+        self.current_namespace = QualifiedName::from(project.name.clone());
+        self.current_imports = project
+            .root_module
+            .imports
+            .iter()
+            .filter(|import| !import.c_import)
+            .map(|import| import.path.clone())
+            .collect();
+
         for import in &project.root_module.imports {
             if import.c_import {
                 let header = import.path.v[0].ident.clone();
@@ -623,10 +655,6 @@ impl Validator {
                 let def = ccache.get_definition(&import.path)?;
                 self.register_global_definition(def)?;
             }
-        }
-
-        for def in &project.root_module.definitions {
-            self.register_global_definition(def)?;
         }
 
         for def in &mut project.root_module.definitions {

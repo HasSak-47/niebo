@@ -44,7 +44,8 @@ pub struct Implementation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TraitImplementation {
     pub trait_path: QualifiedName,
-    pub target: QualifiedName,
+    pub target: TypeID,
+    pub templates: Vec<(String, Vec<QualifiedName>)>,
     pub definitions: Vec<Definition>,
 }
 
@@ -87,20 +88,20 @@ pub enum DefinitionKind {
 pub struct Definition {
     pub kind: DefinitionKind,
     pub visibility: Visibility,
-    pub name: String,
+    pub name: QualifiedName,
 }
 
 impl Definition {
     pub fn module<S: Into<String>>(ident: S, module: Module) -> Self {
         return Self {
             kind: DefinitionKind::Module(module),
-            name: ident.into(),
+            name: QualifiedName::from(ident.into()),
             visibility: Visibility::Public,
         };
     }
     pub fn type_def<S: Into<String>>(ident: S, ty: TypeShape, visibility: Visibility) -> Self {
         return Self {
-            name: ident.into(),
+            name: QualifiedName::from(ident.into()),
             kind: DefinitionKind::Type(ty),
             visibility,
         };
@@ -118,7 +119,7 @@ impl Definition {
                 ty: ty.and_then(|k| Some(k.into())),
             }),
             visibility: Visibility::Public,
-            name: ident.into(),
+            name: QualifiedName::from(ident.into()),
         });
     }
 
@@ -133,7 +134,7 @@ impl Definition {
         return Ok(Self {
             kind: DefinitionKind::Variable(Variable { mutable, value, ty }),
             visibility: Visibility::Public,
-            name: ident.into(),
+            name: QualifiedName::from(ident.into()),
         });
     }
 }

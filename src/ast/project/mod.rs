@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use crate::{
     ast::{Definition, DefinitionKind, Module, ModuleKind},
     general::naming::QualifiedName,
-    parser::parse_module,
+    parser::{parse_module, parse_module_with_namespace},
 };
 
 mod chmura {
@@ -101,14 +101,14 @@ impl Project {
                     continue;
                 }
                 let mut path = cur_path.to_path_buf();
-                path.push(name);
+                path.push(&name.last().unwrap().ident);
                 path.set_extension("nb");
 
                 let mut file = File::open(path)?;
                 let mut buffer = String::new();
                 file.read_to_string(&mut buffer)?;
 
-                *md = parse_module(buffer)?;
+                *md = parse_module_with_namespace(buffer, name)?;
                 Self::load_modules(md, cur_path)?
             }
         }
@@ -172,7 +172,8 @@ impl Project {
         let mut buffer = String::new();
         file.read_to_string(&mut buffer)?;
 
-        let mut root = parse_module(buffer)?;
+        let project_namespace = QualifiedName::from(chmura.project.name.clone());
+        let mut root = parse_module_with_namespace(buffer, &project_namespace)?;
 
         Self::load_modules(&mut root, src_path)?;
         let project = Project {

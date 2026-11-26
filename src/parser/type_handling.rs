@@ -155,7 +155,17 @@ pub fn handle_type_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TypeID
             let next = inner.next().unwrap();
             Ok(TypeID::mutable_pointer(handle_type_expression(next)?))
         }
-        Rule::path => Ok(TypeID::named(handle_qualified_name(ty)?)),
+        Rule::path => {
+            let path = handle_qualified_name(ty)?;
+            if path.len() == 1
+                && path.get(0).ident == "Self"
+                && path.get(0).template_spec.is_empty()
+            {
+                Ok(TypeID::self_())
+            } else {
+                Ok(TypeID::named(path))
+            }
+        }
 
         un => unreachable!("{un:?}"),
     };

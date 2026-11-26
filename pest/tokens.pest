@@ -17,7 +17,7 @@ implementation = {
 }
 
 trait_implementation = {
-    "extend" ~ path ~ "as" ~ path ~ "{" ~ fn_definition* ~ "}"
+    "extend" ~ template_def? ~ type_expr ~ "as" ~ path ~ "{" ~ fn_definition* ~ "}"
 }
 
 trait_definition = { "inter" ~ identifier ~ template_def? ~ "{" ~ trait_body* ~ "}" }
@@ -85,7 +85,7 @@ pattern             = { identifier | path | number | string | "_" }
 loop_expression    = { ( identifier ~ ":" )? ~ "loop" ~  block_expression }
 
 struct_named_field = { identifier ~ ":" ~ expression }
-struct_expression  = { path ~ "{" ~  (struct_named_field ~ ",")* ~ struct_named_field? ~ "}"}
+struct_expression  = { type_expr ~ "{" ~  (struct_named_field ~ ",")* ~ struct_named_field? ~ "}"}
 
 break_statement    = { "break" ~ identifier? }
 continue_statement = { "continue" ~ identifier? }
@@ -190,7 +190,7 @@ identifier = @{ (ASCII_ALPHA | "_") ~ identifier_elements* }
 template_spec = { "<" ~ (path ~ ",")* ~ path ~ ","? ~ ">" }
 
 template_def   = { "<" ~ (template_ident ~ ",")* ~ template_ident ~ ","? ~ ">" }
-template_ident = { identifier ~ ":" ~ (path ~ "+")* ~ path }
+template_ident = { identifier ~ (":" ~ (path ~ "+")* ~ path)? }
 
 type_expr = {
     primitive_type

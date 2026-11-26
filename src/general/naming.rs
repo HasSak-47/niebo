@@ -3,7 +3,7 @@ use std::{collections::HashMap, fmt::Debug};
 #[derive(Default, Clone, PartialEq, Eq, Hash)]
 pub struct QualifiedNameSegment {
     pub ident: String,
-    pub template_spec: Vec<(String, Vec<QualifiedName>)>,
+    pub template_spec: Vec<QualifiedName>,
 }
 
 impl std::fmt::Display for QualifiedNameSegment {
@@ -19,11 +19,9 @@ impl QualifiedNameSegment {
 
     pub fn mangle(&self) -> String {
         let mut template_extra = String::new();
-        for (_, restrictions) in &self.template_spec {
-            for restriction in restrictions {
-                template_extra.push_str("_");
-                template_extra = restriction.mangle();
-            }
+        for specialization in &self.template_spec {
+            template_extra.push_str("_");
+            template_extra.push_str(&specialization.mangle());
         }
         return format!("_mange_{}_", self.ident);
     }
@@ -36,10 +34,12 @@ impl QualifiedNameSegment {
 impl Debug for QualifiedNameSegment {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.template_spec.len() > 0 {
-            let mut template = String::new();
-            for spec in &self.template_spec {
-                template += &format!("{spec:?}, ");
-            }
+            let template = self
+                .template_spec
+                .iter()
+                .map(|spec| format!("{spec:?}"))
+                .collect::<Vec<_>>()
+                .join(", ");
             write!(f, "{}<{template}>", self.ident)
         } else {
             write!(f, "{}", self.ident)
@@ -94,6 +94,16 @@ impl QualifiedName {
         return &self.v[index];
     }
 
+    pub fn last(&self) -> Option<&QualifiedNameSegment> {
+        self.v.last()
+    }
+
+    pub fn joined<I: Into<QualifiedNameSegment>>(&self, segment: I) -> Self {
+        let mut result = self.clone();
+        result.add_segment(segment);
+        result
+    }
+
     pub fn new() -> Self {
         Self { v: vec![] }
     }
@@ -130,10 +140,12 @@ impl AsRef<QualifiedName> for QualifiedName {
 
 impl<T> From<T> for QualifiedName
 where
-    T: Into<QualifiedNameSegment>,
+    T: Into<String>,
 {
     fn from(value: T) -> Self {
-        let s = value.into();
-        return Self { v: vec![s] };
+        let value = value.into();
+        return Self {
+            v: value.split("::").map(QualifiedNameSegment::from).collect(),
+        };
     }
 }

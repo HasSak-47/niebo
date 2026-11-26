@@ -279,7 +279,7 @@ impl<'c> CCache<'c> {
                         QualifiedName::from(dep.clone()),
                     ))),
                     visibility: Visibility::Public,
-                    name: dep,
+                    name: dep.into(),
                 });
             }
             self.map.insert(header.to_string(), entry);

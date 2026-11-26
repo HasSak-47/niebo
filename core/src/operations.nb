@@ -479,3 +479,11 @@ extend f64 as Les {
 extend f64 as Gre {
     fn gre(self: f64, other: f64) -> bool { return @gre_f64(self, other); }
 }
+
+extend<T> *const T as Eq {
+    fn gre(self: T, other: T) -> bool { return @eq_ptr_t(self, other); }
+}
+
+extend<T> *mut T as Eq {
+    fn gre(self: T, other: T) -> bool { return @eq_mut_ptr_t(self, other); }
+}

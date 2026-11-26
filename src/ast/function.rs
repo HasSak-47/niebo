@@ -94,7 +94,7 @@ impl FunctionBuilder {
         return Definition {
             kind: DefinitionKind::FunctionC(fun_c),
             visibility: Visibility::Public,
-            name: self.ident,
+            name: self.ident.into(),
         };
     }
 
@@ -117,7 +117,7 @@ impl FunctionBuilder {
         return Definition {
             kind: DefinitionKind::FunctionDefinition(f),
             visibility: self.visibility,
-            name: self.ident,
+            name: self.ident.into(),
         };
     }
 }
