@@ -179,6 +179,7 @@ fn handle_binary_expression_postfix<'a>(
         Rule::arithmetic_mul => BinaryOperator::Multiplication,
         Rule::arithmetic_div => BinaryOperator::Division,
         Rule::arithmetic_mod => BinaryOperator::Module,
+        Rule::index_access_postfix => BinaryOperator::Index,
         un => unreachable!("{un:?}"),
     };
     let exp = handle_expression(oper.into_inner().next().unwrap())?;
@@ -275,7 +276,6 @@ enum Operation {
     Assign(Expression),
     Access(QualifiedNameSegment),
     Method(QualifiedNameSegment, Vec<Expression>),
-    Index(Expression),
     Unary(UnaryOperator),
     Binary(BinaryOperator),
     Casting(TypeID),
@@ -297,7 +297,7 @@ impl PartialOrd for Operation {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(match (self, other) {
             (Operation::Assign(_), _) => std::cmp::Ordering::Equal,
-            (Operation::Index(_), _) => std::cmp::Ordering::Equal,
+            (Operation::Binary(BinaryOperator::Index), _) => std::cmp::Ordering::Equal,
 
             (Operation::Call(_), Operation::Binary(_)) => std::cmp::Ordering::Greater,
             (Operation::Call(_), _) => std::cmp::Ordering::Equal,
@@ -472,10 +472,6 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
                     handle_expression(ex.next().unwrap())?,
                 )));
             }
-            Rule::index_access_postfix => {
-                let ex = handle_index_access_postfix(p)?;
-                e_string.push(ExpressionString::Oper(Operation::Index(ex)));
-            }
             Rule::method_call_postfix => {
                 let (ident, params) = handle_method_call_postfix(p)?;
                 e_string.push(ExpressionString::Oper(Operation::Method(ident, params)));
@@ -530,10 +526,6 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
             }
         };
         match o {
-            Operation::Index(index) => {
-                let a = get_next_val()?;
-                return Ok(Expression::index_access(a, index));
-            }
             Operation::Access(ident) => {
                 let a = get_next_val()?;
 

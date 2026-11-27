@@ -298,8 +298,8 @@ pub fn handle_implementation<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Impleme
     let target = handle_qualified_name(inner.next().unwrap())?;
     let mut definitions = Vec::new();
 
-    while let Some(ok) = inner.next() {
-        definitions.push(handle_fn_definitions(ok)?);
+    for function in inner {
+        definitions.push(handle_fn_definitions(function)?);
     }
 
     return Ok(Implementation {
@@ -324,8 +324,13 @@ pub fn handle_trait_implementation<'a>(
     let trait_path = handle_qualified_name(inner.next().unwrap())?;
     let mut definitions = Vec::new();
 
-    while let Some(ok) = inner.next() {
-        definitions.push(handle_fn_definitions(ok)?);
+    for item in inner {
+        let body = item.into_inner().next().unwrap();
+        definitions.push(match body.as_rule() {
+            Rule::fn_definition => handle_fn_definitions(body)?,
+            Rule::type_definition => handle_type_definitions(body)?,
+            un => unreachable!("{un:?}"),
+        });
     }
 
     Ok(TraitImplementation {
@@ -473,12 +478,30 @@ pub fn parse_module_with_namespace<S: AsRef<str>>(
     txt: S,
     namespace: &QualifiedName,
 ) -> anyhow::Result<Module> {
-    let stream = TokenStream::parse(Rule::module, txt.as_ref())?
-        .next()
-        .unwrap()
-        .into_inner()
-        .next()
-        .unwrap();
+    parse_module_with_source(txt, namespace, None)
+}
+
+pub fn parse_module_with_namespace_and_source<S: AsRef<str>, P: AsRef<std::path::Path>>(
+    txt: S,
+    namespace: &QualifiedName,
+    source: P,
+) -> anyhow::Result<Module> {
+    parse_module_with_source(txt, namespace, Some(source.as_ref()))
+}
+
+fn parse_module_with_source<S: AsRef<str>>(
+    txt: S,
+    namespace: &QualifiedName,
+    source: Option<&std::path::Path>,
+) -> anyhow::Result<Module> {
+    let mut parsed = TokenStream::parse(Rule::module, txt.as_ref()).map_err(|error| {
+        if let Some(source) = source {
+            error.with_path(&source.display().to_string())
+        } else {
+            error
+        }
+    })?;
+    let stream = parsed.next().unwrap().into_inner().next().unwrap();
     parse_stream(stream, namespace)
 }
 
@@ -661,6 +684,7 @@ mod test {
         let pair = TokenStream::parse(
             Rule::trait_implementation,
             "extend Vec2 as Add<Vec2> {
+    type Output = Vec2;
     fn add(other: Vec2) -> Vec2 {
         return self;
     }
@@ -675,6 +699,10 @@ mod test {
             TypeID::named(QualifiedName::from("Vec2"))
         );
         assert_eq!(implementation.trait_path.to_string(), "Add<Vec2>");
+        assert!(matches!(
+            implementation.definitions[0].kind,
+            DefinitionKind::Type(_)
+        ));
 
         let pair = TokenStream::parse(
             Rule::trait_implementation,
@@ -847,6 +875,19 @@ mod test {
         );
 
         Ok(())
+    }
+
+    #[test]
+    fn module_parse_errors_include_the_source_path() {
+        let error = parse_module_with_namespace_and_source(
+            "fn broken( {",
+            &QualifiedName::new(),
+            "src/broken.nb",
+        )
+        .unwrap_err();
+        let rendered = error.to_string();
+        assert!(rendered.contains("src/broken.nb"), "{rendered}");
+        assert!(rendered.contains("1:"), "{rendered}");
     }
 
     #[test]

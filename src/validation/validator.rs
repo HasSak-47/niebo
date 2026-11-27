@@ -3,12 +3,7 @@ use std::collections::{HashMap, HashSet};
 use crate::{
     ast::{
         Definition, DefinitionKind,
-        expressions::{
-            Expression, ExpressionKind,
-            call::Call,
-            operations::{BinaryOperator, UnaryOperator},
-        },
-        function::FunctionDefinition,
+        expressions::{Expression, call::Call, operations::UnaryOperator},
         module::Module,
         project::Project,
         traits::Trait,
@@ -31,7 +26,8 @@ will be a pain in the ass later cuz I didn't take into account templates
 struct TypeData {
     shape: TypeShape,
     methods: HashMap<String, FunctionType>,
-    traits: HashSet<QualifiedName>,
+    // WARN: god is dead
+    traits: HashMap<QualifiedName, HashMap<QualifiedName, Definition>>,
 }
 
 impl TypeData {
@@ -39,32 +35,28 @@ impl TypeData {
         return TypeData {
             shape,
             methods: HashMap::new(),
-            traits: HashSet::new(),
+            traits: HashMap::new(),
         };
+    }
+
+    pub fn register_trait(
+        &mut self,
+        name: QualifiedName,
+        defs: HashMap<QualifiedName, Definition>,
+    ) {
+        self.traits.insert(name, defs);
     }
 
     pub fn generate_int(prec: usize) -> TypeData {
-        return TypeData {
-            shape: TypeShape::int_p(prec),
-            methods: HashMap::new(),
-            traits: HashSet::new(),
-        };
+        return TypeData::new(TypeShape::int_p(prec));
     }
 
     pub fn generate_uint(prec: usize) -> TypeData {
-        return TypeData {
-            shape: TypeShape::uint_p(prec),
-            methods: HashMap::new(),
-            traits: HashSet::new(),
-        };
+        return TypeData::new(TypeShape::uint_p(prec));
     }
 
     pub fn generate_float(prec: usize) -> TypeData {
-        return TypeData {
-            shape: TypeShape::float_p(prec),
-            methods: HashMap::new(),
-            traits: HashSet::new(),
-        };
+        return TypeData::new(TypeShape::float_p(prec));
     }
 }
 
@@ -74,13 +66,28 @@ struct TypeRegistry {
 }
 
 impl TypeRegistry {
+    pub fn register_type(&mut self, id: TypeID, shape: TypeShape) {
+        self.types.insert(id.clone(), TypeData::new(shape));
+    }
+
+    pub fn type_register_trait(
+        &mut self,
+        id: &TypeID,
+        name: QualifiedName,
+        defs: HashMap<QualifiedName, Definition>,
+    ) {
+        self.types.get_mut(id).unwrap().register_trait(name, defs);
+    }
+
     pub fn type_data(&self, id: &TypeID) -> TypeData {
         if let Some(ty_data) = self.types.get(id).clone() {
             let mut ty_data = ty_data.clone();
             // should probably cache this bullshit lmao
             if let Some(template_ty_data) = &self.types.get(&id.to_tempalte_like()) {
-                for trait_ in &template_ty_data.traits {
-                    ty_data.traits.insert(trait_.clone());
+                for (trait_name, trait_defs) in &template_ty_data.traits {
+                    ty_data
+                        .traits
+                        .insert(trait_name.clone(), trait_defs.clone());
                 }
             }
 
@@ -241,34 +248,30 @@ impl Validator {
                 DefinitionKind::Type(type_shape) => {
                     self.ty_registry.types.insert(
                         TypeID::named(definition.name.clone()),
-                        TypeData {
-                            shape: type_shape.clone(),
-                            methods: HashMap::new(),
-                            traits: HashSet::new(),
-                        },
+                        TypeData::new(type_shape.clone()),
                     );
                 }
                 _ => self.register_global_definition(definition)?,
             }
         }
 
-        for implementation in &module.trait_impls {
-            let trait_name = Self::resolve_imported_name(&implementation.trait_path, module);
+        for trait_ in &module.trait_impls {
+            let trait_name = Self::resolve_imported_name(&trait_.trait_path, module);
             if !self.trait_registry.contains_key(&trait_name) {
                 anyhow::bail!("implementation refers to unknown trait: {trait_name}");
             }
 
-            let type_data = self
-                .ty_registry
-                .types
-                .get_mut(&implementation.target)
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "implementation target is not registered: {}",
-                        implementation.target
-                    )
-                })?;
-            type_data.traits.insert(trait_name);
+            // bad bad bad!
+            let defs: HashMap<QualifiedName, Definition> = HashMap::from_iter(
+                trait_
+                    .definitions
+                    .iter()
+                    .map(|f| (f.name.clone(), f.clone()))
+                    .collect::<Vec<(QualifiedName, Definition)>>(),
+            );
+
+            self.ty_registry
+                .type_register_trait(&trait_.target, trait_name, defs);
         }
 
         Ok(())
@@ -300,70 +303,40 @@ impl Validator {
             .insert(TypeID::void(), TypeData::new(TypeShape::void()));
 
         // bool register
-        v.ty_registry.types.insert(
-            TypeID::bool(),
-            TypeData {
-                shape: TypeShape::bool(),
-                methods: HashMap::new(),
-                traits: HashSet::from_iter([]),
-            },
-        );
+        v.ty_registry
+            .register_type(TypeID::bool(), TypeShape::bool());
 
         // template like register
         // this is so ass
         // TODO: simplify this bullshit
-        v.ty_registry.types.insert(
+        v.ty_registry.register_type(
             TypeID::template(Vec::new()),
-            TypeData {
-                shape: TypeShape::template(Vec::new()),
-                methods: HashMap::new(),
-                traits: HashSet::from_iter([]),
-            },
+            TypeShape::template(Vec::new()),
         );
 
-        v.ty_registry.types.insert(
+        v.ty_registry.register_type(
             TypeID::array(TypeID::template(Vec::new())),
-            TypeData {
-                shape: TypeShape::template(Vec::new()),
-                methods: HashMap::new(),
-                traits: HashSet::from_iter([]),
-            },
+            TypeShape::template(Vec::new()),
         );
 
-        v.ty_registry.types.insert(
+        v.ty_registry.register_type(
             TypeID::pointer(TypeID::template(Vec::new())),
-            TypeData {
-                shape: TypeShape::template(Vec::new()),
-                methods: HashMap::new(),
-                traits: HashSet::from_iter([]),
-            },
+            TypeShape::template(Vec::new()),
         );
 
-        v.ty_registry.types.insert(
+        v.ty_registry.register_type(
             TypeID::mutable_pointer(TypeID::template(Vec::new())),
-            TypeData {
-                shape: TypeShape::template(Vec::new()),
-                methods: HashMap::new(),
-                traits: HashSet::from_iter([]),
-            },
+            TypeShape::template(Vec::new()),
         );
 
-        v.ty_registry.types.insert(
+        v.ty_registry.register_type(
             TypeID::reference(TypeID::template(Vec::new())),
-            TypeData {
-                shape: TypeShape::template(Vec::new()),
-                methods: HashMap::new(),
-                traits: HashSet::from_iter([]),
-            },
+            TypeShape::template(Vec::new()),
         );
 
-        v.ty_registry.types.insert(
+        v.ty_registry.register_type(
             TypeID::mutable_reference(TypeID::template(Vec::new())),
-            TypeData {
-                shape: TypeShape::template(Vec::new()),
-                methods: HashMap::new(),
-                traits: HashSet::from_iter([]),
-            },
+            TypeShape::template(Vec::new()),
         );
 
         return v;

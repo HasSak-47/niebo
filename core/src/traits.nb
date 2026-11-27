@@ -2,28 +2,34 @@ pub inter Copy {
     fn copy(self: Self) -> Self;
 }
 
-pub inter Add {
-    fn add(self: Self, other: Self) -> Self;
+pub inter Add<T> {
+    type Output;
+    fn add(self: Self, other: T) -> Self::Output;
 }
 
 pub inter Neg {
-    fn neg(self: Self) -> Self;
+    type Output;
+    fn neg(self: Self) -> Self::Output;
 }
 
 pub inter Sub {
-    fn sub(self: Self, other: Self) -> Self;
+    type Output;
+    fn sub(self: Self, other: T) -> Self::Output;
 }
 
 pub inter Mul {
-    fn mul(self: Self, other: Self) -> Self;
+    type Output;
+    fn mul(self: Self, other: T) -> Self::Output;
 }
 
 pub inter Div {
-    fn div(self: Self, other: Self) -> Self;
+    type Output;
+    fn div(self: Self, other: T) -> Self::Output;
 }
 
 pub inter Mod{
-    fn mod(self: Self, other: Self) -> Self;
+    type Output;
+    fn mod(self: Self, other: T) -> Self::Output;
 }
 
 pub inter Eq {
@@ -48,4 +54,9 @@ pub inter Les {
 
 pub inter Gre {
     fn gre(self: Self, other: Self) -> bool;
+}
+
+pub inter Index<T>{
+    type Output;
+    fn index(self: Self, other: T) -> Self::Output;
 }

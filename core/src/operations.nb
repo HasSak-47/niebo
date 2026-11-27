@@ -5,22 +5,27 @@ extend i8 as Copy {
 }
 
 extend i8 as Neg {
+    type Output = i8;
     fn neg(self: i8) -> i8 { return @neg_i8(self); }
 }
 
-extend i8 as Add {
+extend i8 as Add<i8> {
+    type Output = i8;
     fn add(self: i8, other: i8) -> i8 { return @add_i8(self, other); }
 }
 
 extend i8 as Sub {
+    type Output = i8;
     fn sub(self: i8, other: i8) -> i8 { return @sub_i8(self, other); }
 }
 
 extend i8 as Mul {
+    type Output = i8;
     fn mul(self: i8, other: i8) -> i8 { return @mul_i8(self, other); }
 }
 
 extend i8 as Div {
+    type Output = i8;
     fn div(self: i8, other: i8) -> i8 { return @div_i8(self, other); }
 }
 
@@ -53,22 +58,27 @@ extend i16 as Copy {
 }
 
 extend i16 as Neg {
+    type Output = i16;
     fn neg(self: i16) -> i16 { return @neg_i16(self); }
 }
 
-extend i16 as Add {
+extend i16 as Add<i16> {
+    type Output = i16;
     fn add(self: i16, other: i16) -> i16 { return @add_i16(self, other); }
 }
 
 extend i16 as Sub {
+    type Output = i16;
     fn sub(self: i16, other: i16) -> i16 { return @sub_i16(self, other); }
 }
 
 extend i16 as Mul {
+    type Output = i16;
     fn mul(self: i16, other: i16) -> i16 { return @mul_i16(self, other); }
 }
 
 extend i16 as Div {
+    type Output = i16;
     fn div(self: i16, other: i16) -> i16 { return @div_i16(self, other); }
 }
 
@@ -101,22 +111,27 @@ extend i32 as Copy {
 }
 
 extend i32 as Neg {
+    type Output = i32;
     fn neg(self: i32) -> i32 { return @neg_i32(self); }
 }
 
-extend i32 as Add {
+extend i32 as Add<i32> {
+    type Output = i32;
     fn add(self: i32, other: i32) -> i32 { return @add_i32(self, other); }
 }
 
 extend i32 as Sub {
+    type Output = i32;
     fn sub(self: i32, other: i32) -> i32 { return @sub_i32(self, other); }
 }
 
 extend i32 as Mul {
+    type Output = i32;
     fn mul(self: i32, other: i32) -> i32 { return @mul_i32(self, other); }
 }
 
 extend i32 as Div {
+    type Output = i32;
     fn div(self: i32, other: i32) -> i32 { return @div_i32(self, other); }
 }
 
@@ -149,22 +164,27 @@ extend i64 as Copy {
 }
 
 extend i64 as Neg {
+    type Output = i64;
     fn neg(self: i64) -> i64 { return @neg_i64(self); }
 }
 
-extend i64 as Add {
+extend i64 as Add<i64> {
+    type Output = i64;
     fn add(self: i64, other: i64) -> i64 { return @add_i64(self, other); }
 }
 
 extend i64 as Sub {
+    type Output = i64;
     fn sub(self: i64, other: i64) -> i64 { return @sub_i64(self, other); }
 }
 
 extend i64 as Mul {
+    type Output = i64;
     fn mul(self: i64, other: i64) -> i64 { return @mul_i64(self, other); }
 }
 
 extend i64 as Div {
+    type Output = i64;
     fn div(self: i64, other: i64) -> i64 { return @div_i64(self, other); }
 }
 
@@ -197,22 +217,27 @@ extend u8 as Copy {
 }
 
 extend u8 as Neg {
+    type Output = u8;
     fn neg(self: u8) -> u8 { return @neg_u8(self); }
 }
 
-extend u8 as Add {
+extend u8 as Add<u8> {
+    type Output = u8;
     fn add(self: u8, other: u8) -> u8 { return @add_u8(self, other); }
 }
 
 extend u8 as Sub {
+    type Output = u8;
     fn sub(self: u8, other: u8) -> u8 { return @sub_u8(self, other); }
 }
 
 extend u8 as Mul {
+    type Output = u8;
     fn mul(self: u8, other: u8) -> u8 { return @mul_u8(self, other); }
 }
 
 extend u8 as Div {
+    type Output = u8;
     fn div(self: u8, other: u8) -> u8 { return @div_u8(self, other); }
 }
 
@@ -245,22 +270,27 @@ extend u16 as Copy {
 }
 
 extend u16 as Neg {
+    type Output = u16;
     fn neg(self: u16) -> u16 { return @neg_u16(self); }
 }
 
-extend u16 as Add {
+extend u16 as Add<u16> {
+    type Output = u16;
     fn add(self: u16, other: u16) -> u16 { return @add_u16(self, other); }
 }
 
 extend u16 as Sub {
+    type Output = u16;
     fn sub(self: u16, other: u16) -> u16 { return @sub_u16(self, other); }
 }
 
 extend u16 as Mul {
+    type Output = u16;
     fn mul(self: u16, other: u16) -> u16 { return @mul_u16(self, other); }
 }
 
 extend u16 as Div {
+    type Output = u16;
     fn div(self: u16, other: u16) -> u16 { return @div_u16(self, other); }
 }
 
@@ -293,22 +323,27 @@ extend u32 as Copy {
 }
 
 extend u32 as Neg {
+    type Output = u32;
     fn neg(self: u32) -> u32 { return @neg_u32(self); }
 }
 
-extend u32 as Add {
+extend u32 as Add<u32> {
+    type Output = u32;
     fn add(self: u32, other: u32) -> u32 { return @add_u32(self, other); }
 }
 
 extend u32 as Sub {
+    type Output = u32;
     fn sub(self: u32, other: u32) -> u32 { return @sub_u32(self, other); }
 }
 
 extend u32 as Mul {
+    type Output = u32;
     fn mul(self: u32, other: u32) -> u32 { return @mul_u32(self, other); }
 }
 
 extend u32 as Div {
+    type Output = u32;
     fn div(self: u32, other: u32) -> u32 { return @div_u32(self, other); }
 }
 
@@ -341,22 +376,27 @@ extend u64 as Copy {
 }
 
 extend u64 as Neg {
+    type Output = u64;
     fn neg(self: u64) -> u64 { return @neg_u64(self); }
 }
 
-extend u64 as Add {
+extend u64 as Add<u64> {
+    type Output = u64;
     fn add(self: u64, other: u64) -> u64 { return @add_u64(self, other); }
 }
 
 extend u64 as Sub {
+    type Output = u64;
     fn sub(self: u64, other: u64) -> u64 { return @sub_u64(self, other); }
 }
 
 extend u64 as Mul {
+    type Output = u64;
     fn mul(self: u64, other: u64) -> u64 { return @mul_u64(self, other); }
 }
 
 extend u64 as Div {
+    type Output = u64;
     fn div(self: u64, other: u64) -> u64 { return @div_u64(self, other); }
 }
 
@@ -389,22 +429,27 @@ extend f32 as Copy {
 }
 
 extend f32 as Neg {
+    type Output = f32;
     fn neg(self: f32) -> f32 { return @neg_f32(self); }
 }
 
-extend f32 as Add {
+extend f32 as Add<f32> {
+    type Output = f32;
     fn add(self: f32, other: f32) -> f32 { return @add_f32(self, other); }
 }
 
 extend f32 as Sub {
+    type Output = f32;
     fn sub(self: f32, other: f32) -> f32 { return @sub_f32(self, other); }
 }
 
 extend f32 as Mul {
+    type Output = f32;
     fn mul(self: f32, other: f32) -> f32 { return @mul_f32(self, other); }
 }
 
 extend f32 as Div {
+    type Output = f32;
     fn div(self: f32, other: f32) -> f32 { return @div_f32(self, other); }
 }
 
@@ -437,22 +482,27 @@ extend f64 as Copy {
 }
 
 extend f64 as Neg {
+    type Output = f64;
     fn neg(self: f64) -> f64 { return @neg_f64(self); }
 }
 
-extend f64 as Add {
+extend f64 as Add<f64> {
+    type Output = f64;
     fn add(self: f64, other: f64) -> f64 { return @add_f64(self, other); }
 }
 
 extend f64 as Sub {
+    type Output = f64;
     fn sub(self: f64, other: f64) -> f64 { return @sub_f64(self, other); }
 }
 
 extend f64 as Mul {
+    type Output = f64;
     fn mul(self: f64, other: f64) -> f64 { return @mul_f64(self, other); }
 }
 
 extend f64 as Div {
+    type Output = f64;
     fn div(self: f64, other: f64) -> f64 { return @div_f64(self, other); }
 }
 
@@ -481,9 +531,9 @@ extend f64 as Gre {
 }
 
 extend<T> *const T as Eq {
-    fn gre(self: T, other: T) -> bool { return @eq_ptr_t(self, other); }
+    fn eq(self: *const T, other: *const T) -> bool { return @eq_ptr_t(self, other); }
 }
 
 extend<T> *mut T as Eq {
-    fn gre(self: T, other: T) -> bool { return @eq_mut_ptr_t(self, other); }
+    fn eq(self: *mut T, other: *mut T) -> bool { return @eq_mut_ptr_t(self, other); }
 }

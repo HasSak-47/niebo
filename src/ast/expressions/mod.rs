@@ -32,7 +32,6 @@ use crate::{
 pub enum ExpressionKind {
     MethodCall(MethodCall),
     MemberAccess(MemberAccess),
-    Index(Expression, Expression),
     StructInit(StructInit),
     Block(Block),
     If(Conditional),
@@ -52,7 +51,6 @@ impl Display for ExpressionKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ExpressionKind::MethodCall(a) => write!(f, "{}", a),
-            ExpressionKind::Index(a, b) => write!(f, "{}[{}]", a, b),
             ExpressionKind::MemberAccess(a) => write!(f, "{}", a),
             ExpressionKind::Block(a) => write!(f, "{}", a),
             ExpressionKind::If(a) => write!(f, "{}", a),
@@ -88,14 +86,6 @@ impl Expression {
     pub fn assignment(var: Expression, value: Expression) -> Self {
         return Self {
             kind: Box::new(ExpressionKind::Assignment(var, value)),
-            ret_ty: None,
-            constant: false,
-        };
-    }
-
-    pub fn index_access(val: Expression, index: Expression) -> Self {
-        return Self {
-            kind: Box::new(ExpressionKind::Index(val, index)),
             ret_ty: None,
             constant: false,
         };

@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use crate::{
     ast::{Definition, DefinitionKind, Module, ModuleKind},
     general::naming::QualifiedName,
-    parser::{parse_module, parse_module_with_namespace},
+    parser::parse_module_with_namespace_and_source,
 };
 
 mod chmura {
@@ -104,11 +104,11 @@ impl Project {
                 path.push(&name.last().unwrap().ident);
                 path.set_extension("nb");
 
-                let mut file = File::open(path)?;
+                let mut file = File::open(&path)?;
                 let mut buffer = String::new();
                 file.read_to_string(&mut buffer)?;
 
-                *md = parse_module_with_namespace(buffer, name)?;
+                *md = parse_module_with_namespace_and_source(buffer, name, &path)?;
                 Self::load_modules(md, cur_path)?
             }
         }
@@ -117,10 +117,11 @@ impl Project {
     }
     pub fn load_script<P: AsRef<std::path::Path>>(path: P) -> Result<Self> {
         let mut buffer = String::new();
+        let path = path.as_ref();
         let mut file = File::open(path)?;
         file.read_to_string(&mut buffer)?;
 
-        let mut root = parse_module(buffer)?;
+        let mut root = parse_module_with_namespace_and_source(buffer, &QualifiedName::new(), path)?;
         Self::add_core_imports(&mut root);
 
         let mut project = Project {
@@ -168,12 +169,13 @@ impl Project {
         entry_path.push(if chmura.lib.is_some() { "lib" } else { "main" });
         entry_path.set_extension("nb");
 
-        let mut file = File::open(entry_path)?;
+        let mut file = File::open(&entry_path)?;
         let mut buffer = String::new();
         file.read_to_string(&mut buffer)?;
 
         let project_namespace = QualifiedName::from(chmura.project.name.clone());
-        let mut root = parse_module_with_namespace(buffer, &project_namespace)?;
+        let mut root =
+            parse_module_with_namespace_and_source(buffer, &project_namespace, &entry_path)?;
 
         Self::load_modules(&mut root, src_path)?;
         let project = Project {

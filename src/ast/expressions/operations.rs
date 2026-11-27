@@ -30,6 +30,9 @@ pub enum BinaryOperator {
     LesserOrEqual,
     Equal,
     NotEqual,
+
+    // Misc
+    Index,
 }
 
 impl Display for BinaryOperator {
@@ -51,6 +54,7 @@ impl Display for BinaryOperator {
             BinaryOperator::LesserOrEqual => write!(f, "<="),
             BinaryOperator::Equal => write!(f, "=="),
             BinaryOperator::NotEqual => write!(f, "!="),
+            BinaryOperator::Index => write!(f, "[]"),
         }
     }
 }
@@ -68,6 +72,7 @@ impl BinaryOperator {
             BinaryOperator::GreaterOrEqual => ("GEq", "geq"),
             BinaryOperator::Lesser => ("Les", "les"),
             BinaryOperator::Greater => ("Gre", "gre"),
+            BinaryOperator::Index => ("Index", "index"),
             _ => todo!(),
         };
 

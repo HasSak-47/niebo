@@ -17,14 +17,15 @@ implementation = {
 }
 
 trait_implementation = {
-    "extend" ~ template_def? ~ type_expr ~ "as" ~ path ~ "{" ~ fn_definition* ~ "}"
+    "extend" ~ template_def? ~ type_expr ~ "as" ~ path ~ "{" ~ trait_implementation_body* ~ "}"
 }
+trait_implementation_body = { type_definition | fn_definition }
 
 trait_definition = { "inter" ~ identifier ~ template_def? ~ "{" ~ trait_body* ~ "}" }
 trait_body       = {
     type_definition
   | fn_definition
-  | type_declaration ~ ";"
+  | type_declaration
   | fn_declaration ~ ";"
 }
 
@@ -93,7 +94,6 @@ continue_statement = { "continue" ~ identifier? }
 expression_postfix = {
     assignment_expression_postfix
   | call_postfix
-  | index_access_postfix
   | unary_expression_postfix
   | binary_expression_postfix
   | method_call_postfix
@@ -135,6 +135,7 @@ binary_expression_postfix = {
   | arithmetic_mul
   | arithmetic_div
   | arithmetic_mod
+  | index_access_postfix
 }
 
 boolean_or  = { "||" ~ expression }
