@@ -5,7 +5,7 @@ use clap::{Parser, ValueEnum};
 
 use crate::{
     ast::project::Project,
-    validation::{clib::CCache, validator::Validator},
+    validation::{Validator, clib::CCache},
 };
 use pretty_env_logger::init_custom_env;
 

@@ -45,6 +45,8 @@ pub enum ExpressionKind {
     Call(Call),
     Assignment(Expression, Expression),
     Casting(Expression, TypeID),
+    // like Foo::bar
+    Associated(TypeID, QualifiedName),
 }
 
 impl Display for ExpressionKind {
@@ -65,6 +67,7 @@ impl Display for ExpressionKind {
             ExpressionKind::Assignment(a, b) => write!(f, "({} = {})", a, b),
             ExpressionKind::StructInit(a) => write!(f, "{}", a),
             ExpressionKind::Casting(a, b) => write!(f, "({} as {})", a, b),
+            ExpressionKind::Associated(a, b) => write!(f, "{}::{}", a, b),
         }
     }
 }

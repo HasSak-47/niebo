@@ -62,6 +62,7 @@ pub enum TypeIDKind {
     SelfT,
     // A Custom type, like a struct Foo, enum Bar, type Baz
     Named(QualifiedName),
+    Associated(Box<TypeID>),
 }
 
 impl std::fmt::Display for TypeIDKind {
@@ -260,6 +261,13 @@ impl TypeID {
     pub fn self_() -> Self {
         Self {
             kind: TypeIDKind::SelfT,
+            ..TypeID::no_type()
+        }
+    }
+
+    pub fn associated(ty: TypeID) -> Self {
+        Self {
+            kind: TypeIDKind::Associated(Box::new(ty)),
             ..TypeID::no_type()
         }
     }
