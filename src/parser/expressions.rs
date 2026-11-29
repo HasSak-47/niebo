@@ -17,17 +17,6 @@ use crate::{
     general::{naming::QualifiedNameSegment, types::typeid::TypeID},
 };
 
-fn handle_index_access_postfix<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression> {
-    assert_eq!(
-        pair.as_rule(),
-        Rule::index_access_postfix,
-        "a non Rule::index_access_postfix reached handle_index_access_postfix"
-    );
-    let mut inner = pair.into_inner();
-    let member = inner.next().unwrap();
-    return Ok(handle_expression(member)?);
-}
-
 fn handle_method_call_postfix<'a>(
     pair: Pair<'a, Rule>,
 ) -> anyhow::Result<(QualifiedNameSegment, Vec<Expression>)> {
@@ -66,19 +55,6 @@ fn handle_member_access_postfix<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Qual
     let mut inner = pair.into_inner();
     let member = inner.next().unwrap();
     return Ok(QualifiedNameSegment::from(member.as_str()));
-}
-
-fn handle_assignment_expression_postfix<'a>(
-    prefix: Expression,
-    pair: Pair<'a, Rule>,
-) -> anyhow::Result<Expression> {
-    assert_eq!(
-        pair.as_rule(),
-        Rule::assignment_expression_postfix,
-        "a non Rule::assignment_expression_postfix reached handle_assigment_operation_postfix"
-    );
-    let mut inner = pair.into_inner();
-    return Ok(handle_expression(inner.next().unwrap())?);
 }
 
 fn handle_call_expression_postfix<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Vec<Expression>> {

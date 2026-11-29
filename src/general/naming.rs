@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt::Debug};
+use std::fmt::Debug;
 
 #[derive(Default, Clone, PartialEq, Eq, Hash)]
 pub struct QualifiedNameSegment {

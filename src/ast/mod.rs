@@ -9,11 +9,12 @@ use module::*;
 
 use anyhow::Result;
 
-use crate::{
-    general::templates::{Restriction, TemplateRes},
-    general::{
-        naming::QualifiedName,
-        types::{typeid::*, typeshape::TypeShape},
+use crate::general::{
+    naming::QualifiedName,
+    types::{
+        templates::{Restriction, TemplateRes},
+        typeid::*,
+        typeshape::TypeShape,
     },
 };
 use function::*;

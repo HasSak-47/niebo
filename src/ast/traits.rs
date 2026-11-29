@@ -1,4 +1,4 @@
-use crate::general::templates::TemplateRes;
+use crate::general::types::templates::TemplateRes;
 
 use super::*;
 use std::collections::HashMap;

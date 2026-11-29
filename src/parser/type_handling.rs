@@ -59,7 +59,7 @@ pub fn handle_type_alias_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result
     ));
 }
 
-pub fn handle_type_struct_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<String> {
+pub fn handle_type_struct_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Definition> {
     assert_eq!(
         pair.as_rule(),
         Rule::struct_declaration,
@@ -69,7 +69,7 @@ pub fn handle_type_struct_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Resul
     let ident = inner.next().unwrap();
     assert_eq!(ident.as_rule(), Rule::identifier);
 
-    return Ok(ident.as_str().to_string());
+    todo!()
 }
 
 pub fn handle_type_struct_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Definition> {
@@ -123,6 +123,7 @@ pub fn handle_type_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defin
     );
     let inner = pair.into_inner().next().unwrap();
     return match inner.as_rule() {
+        Rule::struct_declaration => handle_type_struct_declaration(inner),
         Rule::struct_definition => handle_type_struct_definitions(inner),
         Rule::alias_definition => handle_type_alias_definitions(inner),
         Rule::variant_definition => handle_type_variant_definitions(inner),

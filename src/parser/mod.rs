@@ -17,8 +17,7 @@ use crate::{
     },
     general::{
         naming::{QualifiedName, QualifiedNameSegment},
-        templates::TemplateRes,
-        types::typeid::TypeID,
+        types::{templates::TemplateRes, typeid::TypeID},
     },
 };
 
@@ -531,11 +530,10 @@ mod test {
     use anyhow::bail;
 
     use super::*;
-    use crate::ast::expressions::intrinsic::IntrinsicKind;
-    use crate::ast::expressions::literal::*;
-    use crate::ast::expressions::operations::*;
-    use crate::ast::expressions::*;
-    use crate::general::templates::Restriction;
+    use crate::{
+        ast::expressions::{intrinsic::IntrinsicKind, literal::*, operations::*, *},
+        general::types::templates::Restriction,
+    };
     #[test]
     fn test_primitive_types() -> anyhow::Result<()> {
         let k = TokenStream::parse(Rule::type_expr, "*const i32")?

@@ -1,8 +1,11 @@
-use super::expressions::block::Block;
-use super::*;
-use crate::ast::statements::Statement;
-use crate::general::templates::{TemplateRes, TemplateSpec};
-use crate::general::types::typeid::*;
+use super::{expressions::block::Block, *};
+use crate::{
+    ast::statements::Statement,
+    general::types::{
+        templates::{TemplateRes, TemplateSpec},
+        typeid::*,
+    },
+};
 
 #[derive(Debug, PartialEq)]
 pub struct FunctionBuilder {
