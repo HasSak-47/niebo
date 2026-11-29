@@ -1,5 +1,3 @@
-use std::collections::{HashMap, HashSet};
-
 use crate::general::naming::{QualifiedName, QualifiedNameSegment};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -20,11 +18,6 @@ pub struct StructTypeID {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UnionTypeID {
-    pub members: Vec<(String, TypeID)>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct VariantTypeID {
     pub members: Vec<(String, TypeID)>,
 }
 
@@ -87,12 +80,6 @@ impl std::fmt::Display for TypeIDKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Trait {
-    functions: HashMap<String, FunctionType>,
-    types: HashMap<String, TypeID>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeID {
     pub kind: TypeIDKind,
@@ -138,6 +125,7 @@ impl TypeID {
         }
     }
 
+    #[allow(dead_code)]
     pub fn primitive(p: PrimitiveTypeID) -> Self {
         Self {
             kind: TypeIDKind::Primitive(p),
@@ -145,13 +133,14 @@ impl TypeID {
         }
     }
 
+    #[allow(dead_code)]
     pub fn int() -> Self {
         Self {
             kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(32)),
             ..TypeID::no_type()
         }
     }
-
+    #[allow(dead_code)]
     pub fn uint() -> Self {
         Self {
             kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(32)),

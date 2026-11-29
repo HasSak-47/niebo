@@ -55,9 +55,19 @@ pub fn handle_fn_params<'a>(
     pair: Pair<'a, Rule>,
     mut builder: FunctionBuilder,
 ) -> anyhow::Result<FunctionBuilder> {
-    assert_eq!(pair.as_rule(), Rule::params);
-    for (ident, ty) in handle_params(pair)? {
-        builder = builder.add_param(ident, ty);
+    assert_eq!(pair.as_rule(), Rule::fn_params);
+    let mut inner = pair.into_inner();
+    while let Some(i) = inner.next() {
+        match i.as_rule() {
+            Rule::param => {
+                let (name, ty) = handle_param(i)?;
+                builder = builder.add_param(name, ty);
+            }
+            Rule::varidic => {
+                builder = builder.varidic();
+            }
+            _ => unreachable!(),
+        }
     }
 
     return Ok(builder);
@@ -79,22 +89,30 @@ pub fn handle_template_res<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TemplateR
 }
 
 pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<FunctionBuilder> {
+    assert_eq!(pair.as_rule(), Rule::fn_declaration);
     let mut inner = pair.into_inner().into_iter();
+    let is_const = inner.peek().unwrap().as_rule() == Rule::const_definition;
+    if is_const {
+        inner.next();
+    }
+
     let ident = inner.next().unwrap();
     let mut builder = FunctionBuilder::new(ident.as_str());
+    if is_const {
+        builder = builder.set_constant();
+    }
     let next = inner.next().unwrap();
     match next.as_rule() {
         Rule::template_def => {
             handle_template_res(next)?;
             builder = handle_fn_params(inner.next().unwrap(), builder)?;
         }
-        Rule::params => {
+        Rule::fn_params => {
             builder = handle_fn_params(next, builder)?;
             if let Some(s) = inner.next() {
                 builder = builder.set_ret_ty(handle_type_expression(s)?);
             }
         }
-
         // return type
         Rule::type_expr => {
             builder = builder.set_ret_ty(handle_type_expression(next)?);
@@ -102,7 +120,7 @@ pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Functio
         un => unreachable!("{next:?}: {un:?}"),
     }
 
-    return Ok(builder);
+    Ok(builder)
 }
 
 pub fn handle_let_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Statement> {
@@ -187,7 +205,7 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
     for item in inner {
         match item.as_rule() {
             Rule::template_def => {
-                let def = handle_template_res(item)?;
+                todo!()
             }
             Rule::trait_body => {
                 let body = item.into_inner().next().unwrap();
@@ -242,6 +260,7 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
 }
 
 pub fn handle_path_ident<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<QualifiedNameSegment> {
+    assert_eq!(pair.as_rule(), Rule::ident_root);
     let mut inner = pair.into_inner();
     let ident = inner.next().unwrap().as_str().to_string();
     let template_spec = inner
@@ -249,7 +268,7 @@ pub fn handle_path_ident<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<QualifiedNa
         .map(|specialization| {
             specialization
                 .into_inner()
-                .map(handle_qualified_name)
+                .map(handle_type_expression)
                 .collect::<anyhow::Result<Vec<_>>>()
         })
         .transpose()?
@@ -532,7 +551,7 @@ mod test {
     use super::*;
     use crate::{
         ast::expressions::{intrinsic::IntrinsicKind, literal::*, operations::*, *},
-        general::types::templates::Restriction,
+        general::types::{templates::Restriction, typeid::TypeIDKind},
     };
     #[test]
     fn test_primitive_types() -> anyhow::Result<()> {
@@ -679,6 +698,40 @@ mod test {
         TokenStream::parse(Rule::ident_root, "a: A<T>, b: B, c: B<T: S<T>>")?;
 
         return Ok(());
+    }
+
+    #[test]
+    fn function_declaration_retains_const_and_varidic_flags() -> anyhow::Result<()> {
+        let pair = TokenStream::parse(
+            Rule::fn_declaration,
+            "const fn printf(format: *const u8, ...) -> i32",
+        )?
+        .next()
+        .unwrap();
+        let builder = handle_fn_declaration(pair)?;
+        assert!(builder.constant);
+        assert!(builder.varidic);
+        assert_eq!(builder.params.len(), 1);
+
+        let DefinitionKind::FunctionDeclaration(declaration) = builder.build_dec().kind else {
+            unreachable!()
+        };
+        assert!(declaration.constant);
+        assert!(declaration.varidic);
+        let TypeIDKind::Function(function_ty) = declaration.into_type().kind else {
+            unreachable!()
+        };
+        assert!(function_ty.varidic);
+
+        let pair = TokenStream::parse(Rule::fn_declaration, "fn log(...)")?
+            .next()
+            .unwrap();
+        let builder = handle_fn_declaration(pair)?;
+        assert!(!builder.constant);
+        assert!(builder.varidic);
+        assert!(builder.params.is_empty());
+
+        Ok(())
     }
 
     #[test]

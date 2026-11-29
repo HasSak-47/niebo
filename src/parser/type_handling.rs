@@ -9,7 +9,7 @@ use crate::{
     parser::*,
 };
 
-fn handle_primitive_type<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<PrimitiveTypeID> {
+fn handle_primitive_type<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TypeID> {
     assert_eq!(
         pair.as_rule(),
         Rule::primitive_type,
@@ -19,24 +19,24 @@ fn handle_primitive_type<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<PrimitiveTy
     let mut inner = pair.into_inner();
     let Some(next) = inner.next() else {
         return Ok(match raw {
-            "bool" => PrimitiveTypeID::Bool,
-            "isize" => PrimitiveTypeID::Isize,
-            "usize" => PrimitiveTypeID::Usize,
+            "bool" => TypeID::bool(),
+            "isize" => TypeID::isize_(),
+            "usize" => TypeID::usize_(),
             un => unreachable!("{un:?}"),
         });
     };
     match next.as_rule() {
         Rule::int_type => {
             let prec = next.into_inner().next().unwrap().as_str().parse()?;
-            return Ok(PrimitiveTypeID::Int(prec));
+            return Ok(TypeID::int_p(prec));
         }
         Rule::uint_type => {
             let prec = next.into_inner().next().unwrap().as_str().parse()?;
-            return Ok(PrimitiveTypeID::Uint(prec));
+            return Ok(TypeID::uint_p(prec));
         }
         Rule::float_type => {
             let prec = next.into_inner().next().unwrap().as_str().parse()?;
-            return Ok(PrimitiveTypeID::Float(prec));
+            return Ok(TypeID::float_p(prec));
         }
         un => unreachable!("{un:?}"),
     }
@@ -141,7 +141,7 @@ pub fn handle_type_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TypeID
     let mut inner = pair.into_inner();
     let ty = inner.next().unwrap();
     return match ty.as_rule() {
-        Rule::primitive_type => Ok(TypeID::primitive(handle_primitive_type(ty)?)),
+        Rule::primitive_type => handle_primitive_type(ty),
         Rule::reference_type => {
             let mut inner = ty.into_inner();
             let next = inner.next().unwrap();

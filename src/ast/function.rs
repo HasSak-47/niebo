@@ -1,10 +1,7 @@
 use super::{expressions::block::Block, *};
-use crate::{
-    ast::statements::Statement,
-    general::types::{
-        templates::{TemplateRes, TemplateSpec},
-        typeid::*,
-    },
+use crate::general::types::{
+    templates::{TemplateRes, TemplateSpec},
+    typeid::*,
 };
 
 #[derive(Debug, PartialEq)]
@@ -72,33 +69,8 @@ impl FunctionBuilder {
         return self;
     }
 
-    pub fn add_restriction(mut self, name: String, res: Vec<QualifiedName>) -> Self {
-        self.template.add_restriction(name, res);
-        return self;
-    }
-
-    pub fn add_specialization(mut self, name: String, ty: TypeID) -> Self {
-        self.specialization.add_specialization(name, ty);
-        return self;
-    }
-
-    /**
-    adds a definition to the function body e.j.
-    let x = 10;
-    */
-    pub fn add_definition(self, dec: Definition) -> Self {
-        self.add_statement(Statement::Definition(dec))
-    }
-
-    pub fn add_statement(mut self, stmt: Statement) -> Self {
-        if let Some(body) = &mut self.body {
-            body.add_statement(stmt);
-        } else {
-            let mut body = Block::new();
-            body.add_statement(stmt);
-            self.body = Some(body);
-        }
-
+    pub fn set_restriction(mut self, res: TemplateRes) -> Self {
+        self.template = res;
         return self;
     }
 
@@ -106,7 +78,7 @@ impl FunctionBuilder {
         let fun_c = FunctionC {
             varidic: self.varidic,
             return_ty: self.ret_ty,
-            constant: false,
+            constant: self.constant,
             parameters: self.params,
         };
         return Definition {
@@ -120,6 +92,7 @@ impl FunctionBuilder {
         assert!(self.body.is_none());
         let f = FunctionDeclaration {
             constant: self.constant,
+            varidic: self.varidic,
             parameters: self
                 .params
                 .into_iter()
@@ -142,6 +115,7 @@ impl FunctionBuilder {
             body,
             decl: FunctionDeclaration {
                 constant: self.constant,
+                varidic: self.varidic,
                 parameters: self
                     .params
                     .into_iter()
@@ -172,6 +146,7 @@ pub struct FunctionDefinition {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDeclaration {
     pub constant: bool,
+    pub varidic: bool,
     pub return_ty: Option<TypeID>,
     pub parameters: Vec<(String, TypeID)>,
     pub template: TemplateRes,
@@ -182,7 +157,7 @@ impl FunctionDeclaration {
         TypeID::function(
             self.parameters.clone(),
             self.return_ty.clone().unwrap_or(TypeID::void()),
-            false,
+            self.varidic,
         )
     }
 }
@@ -200,7 +175,7 @@ impl FunctionC {
         TypeID::function(
             self.parameters.clone(),
             self.return_ty.clone().unwrap_or(TypeID::void()),
-            true,
+            self.varidic,
         )
     }
 }

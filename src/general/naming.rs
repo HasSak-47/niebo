@@ -1,9 +1,14 @@
-use std::fmt::Debug;
+use std::{
+    fmt::Debug,
+    hash::{DefaultHasher, Hash, Hasher},
+};
+
+use crate::general::types::typeid::TypeID;
 
 #[derive(Default, Clone, PartialEq, Eq, Hash)]
 pub struct QualifiedNameSegment {
     pub ident: String,
-    pub template_spec: Vec<QualifiedName>,
+    pub template_spec: Vec<TypeID>,
 }
 
 impl std::fmt::Display for QualifiedNameSegment {
@@ -20,8 +25,12 @@ impl QualifiedNameSegment {
     pub fn mangle(&self) -> String {
         let mut template_extra = String::new();
         for specialization in &self.template_spec {
+            let mut hasher = DefaultHasher::new();
+            specialization.hash(&mut hasher);
+            let hash = hasher.finish();
+
             template_extra.push_str("_");
-            template_extra.push_str(&specialization.mangle());
+            template_extra.push_str(&hash.to_string());
         }
         return format!("_mange_{}_", self.ident);
     }

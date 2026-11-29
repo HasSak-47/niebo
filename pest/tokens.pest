@@ -42,7 +42,8 @@ alias_definition   = {"type" ~ identifier ~ "=" ~ type_expr ~ ";"}
 type_declaration = { (struct_declaration | union_declaration | variant_declaration | alias_declaration) ~ ";"}
 type_definition = { struct_definition | union_definition | variant_definition | alias_definition }
 
-fn_declaration = { "const"? ~ "fn" ~ identifier ~ template_def? ~ "(" ~ params? ~ ")" ~ ("->" ~ type_expr)? }
+constant_modifier = { "const" }
+fn_declaration = { constant_modifier? ~ "fn" ~ identifier ~ template_def? ~ "(" ~ fn_params? ~ ")" ~ ("->" ~ type_expr)? }
 fn_definition  = { fn_declaration ~ block_expression }
 
 module_definition = { "lib" ~ identifier ~ (";" | ("{" ~ stream ~ "}")) }
@@ -93,6 +94,14 @@ continue_statement = { "continue" ~ identifier? }
 
 expression_postfix = {
     assignment_expression_postfix
+  | assignment_bitwise_and_postfix
+  | assignment_bitwise_or_postfix
+  | assignment_bitwise_xor_postfix
+  | assignment_arithmetic_add_postfix
+  | assignment_arithmetic_sub_postfix
+  | assignment_arithmetic_mul_postfix
+  | assignment_arithmetic_div_postfix
+  | assignment_arithmetic_mod_postfix
   | call_postfix
   | unary_expression_postfix
   | binary_expression_postfix
@@ -116,7 +125,15 @@ unary_expression_postfix = {
   | unary_decrease_postfix
 }
 
-assignment_expression_postfix = { "=" ~ expression }
+assignment_expression_postfix     = { "=" ~ expression }
+assignment_bitwise_and_postfix    = { "&=" ~ expression }
+assignment_bitwise_or_postfix     = { "|=" ~ expression }
+assignment_bitwise_xor_postfix    = { "~=" ~ expression }
+assignment_arithmetic_add_postfix = { "+=" ~ expression }
+assignment_arithmetic_sub_postfix = { "-=" ~ expression }
+assignment_arithmetic_mul_postfix = { "*=" ~ expression }
+assignment_arithmetic_div_postfix = { "/=" ~ expression }
+assignment_arithmetic_mod_postfix = { "%=" ~ expression }
 
 binary_expression_postfix = {
     boolean_or
@@ -157,14 +174,6 @@ arithmetic_mul = { "*" ~ expression }
 arithmetic_div = { "/" ~ expression }
 arithmetic_mod = { "%" ~ expression }
 
-assignment_bitwise_and = { "&=" ~ expression }
-assignment_bitwise_or  = { "|=" ~ expression }
-assignment_bitwise_xor = { "~=" ~ expression }
-assignment_arithmetic_add = { "+=" ~ expression }
-assignment_arithmetic_sub = { "-=" ~ expression }
-assignment_arithmetic_mul = { "*=" ~ expression }
-assignment_arithmetic_div = { "/=" ~ expression }
-assignment_arithmetic_mod = { "%=" ~ expression }
 
 
 call_postfix = { "(" ~ call_params? ~ ")" }
@@ -177,6 +186,7 @@ const_definition = { "const" ~ identifier ~ (":" ~ type_expr)? ~ "=" ~ expressio
 
 params  = { (param ~ ",")* ~ param?  }
 param   = { identifier ~ ":" ~ type_expr }
+fn_params = { (param ~ ",")* ~ (param ~ ("," ~ varidic)? | varidic) }
 varidic = { "..." }
 
 import_path = { grouped_import_path | path }
@@ -188,7 +198,7 @@ rel_path   =  { "global::" | (("super" | "project") ~ "::")+ }
 ident_root =  { identifier ~ template_spec? }
 identifier = @{ (ASCII_ALPHA | "_") ~ identifier_elements* }
 
-template_spec = { "<" ~ (path ~ ",")* ~ path ~ ","? ~ ">" }
+template_spec = { "<" ~ (type_expr ~ ",")* ~ type_expr ~ ","? ~ ">" }
 
 template_def   = { "<" ~ (template_ident ~ ",")* ~ template_ident ~ ","? ~ ">" }
 template_ident = { identifier ~ (":" ~ (path ~ "+")* ~ path)? }
@@ -201,7 +211,6 @@ type_expr = {
   | pointer_type
   | mutable_reference_type
   | reference_type
-  | template_type
   | path
   | "(" ~ type_expr ~ ")"
 }
@@ -216,7 +225,6 @@ reference_type         = { "&" ~ type_expr }
 mutable_reference_type = { "&" ~ "mut" ~ type_expr }
 
 
-template_type      =  { "template" ~ "<" ~ (identifier ~ ",")* ~ identifier ~ ","? ~ ">" }
 primitive_type     =  { int_type | uint_type | float_type | "bool" | "isize" | "usize" | "float" | "string" | "void" }
 prec               = @{ASCII_DIGIT+}
 int_type           =  { "i" ~ prec }
@@ -231,46 +239,8 @@ float_suffix =  { "f" ~ ASCII_DIGIT+ }
 string       = @{
     "\"" ~ ("\\\"" | "\\\\" | "\\n" | "\\r" | "\\t" | "\\0" | "\\x" ~ ASCII_HEX_DIGIT{2} | "\\u" ~ "{" ~ ASCII_HEX_DIGIT+ ~ "}" | (!"\"" ~ ANY))* ~ "\""
 }
-symbol       = @{ ANY }
 
 identifier_elements = { ASCII_ALPHANUMERIC | "_" }
-
-keyword = {
-    "type"
-  | "mod"
-  | "fn"
-  | "inter"
-  | "let"
-  | "const"
-  | "mut"
-  | "pub"
-  | "lib"
-  | "for"
-  | "in"
-  | "while"
-  | "if"
-  | "else"
-  | "loop"
-  | "match"
-  | "use"
-  | "methods"
-  | "extend"
-  | "as"
-  | "header"
-  | "break"
-  | "continue"
-  | "return"
-  | "struct"
-  | "union"
-  | "variant"
-  | "template"
-  | "bool"
-  | "int"
-  | "uint"
-  | "float"
-  | "string"
-  | "void"
-}
 
 COMMENT    = _{ ("/*" ~ ANY* ~ "*/") | ("//" ~ ANY* ~ "\n") }
 WHITESPACE = _{ " " | "\n" | "\t" }
