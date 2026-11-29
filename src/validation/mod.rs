@@ -65,12 +65,9 @@ impl Scope {
 #[derive(Default, Debug)]
 pub struct Validator {
     ty_registry: TypeRegistry,
-    trait_registry: HashMap<QualifiedName, Trait>,
     scope: Scope,
     current_namespace: QualifiedName,
     current_imports: Vec<QualifiedName>,
-    current_type: Option<TypeID>,
-    current_template: HashMap<String, Vec<QualifiedName>>,
 }
 
 impl Validator {
@@ -190,7 +187,8 @@ impl Validator {
             match &definition.kind {
                 DefinitionKind::Module(child) => self.register_module(child)?,
                 DefinitionKind::Trait(trait_) => {
-                    self.trait_registry
+                    self.ty_registry
+                        .traits
                         .insert(definition.name.clone(), trait_.clone());
                 }
                 DefinitionKind::Type(type_shape) => {
@@ -205,21 +203,11 @@ impl Validator {
 
         for trait_ in &module.trait_impls {
             let trait_name = Self::resolve_imported_name(&trait_.trait_path, module);
-            if !self.trait_registry.contains_key(&trait_name) {
+            if !self.ty_registry.traits.contains_key(&trait_name) {
                 anyhow::bail!("implementation refers to unknown trait: {trait_name}");
             }
 
-            // bad bad bad!
-            let defs: HashMap<QualifiedName, Definition> = HashMap::from_iter(
-                trait_
-                    .definitions
-                    .iter()
-                    .map(|f| (f.name.clone(), f.clone()))
-                    .collect::<Vec<(QualifiedName, Definition)>>(),
-            );
-
-            self.ty_registry
-                .type_register_trait(&trait_.target, trait_name, defs);
+            self.ty_registry.type_register_trait(&trait_);
         }
 
         // TODO: resolve associated types and separate them from the QualifiedName
@@ -256,39 +244,6 @@ impl Validator {
         v.ty_registry
             .register_type(TypeID::bool(), TypeShape::bool());
 
-        // template like register
-        // this is so ass
-        // TODO: simplify this bullshit
-        v.ty_registry.register_type(
-            TypeID::template(Vec::new()),
-            TypeShape::template(Vec::new()),
-        );
-
-        v.ty_registry.register_type(
-            TypeID::array(TypeID::template(Vec::new())),
-            TypeShape::template(Vec::new()),
-        );
-
-        v.ty_registry.register_type(
-            TypeID::pointer(TypeID::template(Vec::new())),
-            TypeShape::template(Vec::new()),
-        );
-
-        v.ty_registry.register_type(
-            TypeID::mutable_pointer(TypeID::template(Vec::new())),
-            TypeShape::template(Vec::new()),
-        );
-
-        v.ty_registry.register_type(
-            TypeID::reference(TypeID::template(Vec::new())),
-            TypeShape::template(Vec::new()),
-        );
-
-        v.ty_registry.register_type(
-            TypeID::mutable_reference(TypeID::template(Vec::new())),
-            TypeShape::template(Vec::new()),
-        );
-
         return v;
     }
 
@@ -318,7 +273,8 @@ impl Validator {
                     trait_name.pop();
                     let method_name = id.v.last().unwrap().ident.clone();
                     let trait_ = self
-                        .trait_registry
+                        .ty_registry
+                        .traits
                         .get(&trait_name)
                         .expect(&format!("couldn't find trait: '{trait_name}'"));
                     let method = trait_.functions.get(&method_name).unwrap();

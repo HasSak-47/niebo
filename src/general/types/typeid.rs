@@ -36,7 +36,7 @@ pub struct FunctionType {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TemplateID {
-    pub restrictions: Vec<QualifiedName>,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -319,19 +319,9 @@ impl TypeID {
         }
     }
 
-    pub fn template(restrictions: Vec<QualifiedName>) -> TypeID {
+    pub fn template(name: String) -> TypeID {
         TypeID {
-            kind: TypeIDKind::Template(TemplateID { restrictions }),
-        }
-    }
-
-    pub fn to_tempalte_like(&self) -> TypeID {
-        match &self.kind {
-            TypeIDKind::Pointer(_) => TypeID::pointer(TypeID::template(Vec::new())),
-            TypeIDKind::MutablePointer(_) => TypeID::mutable_pointer(TypeID::template(Vec::new())),
-            TypeIDKind::Reference(_) => TypeID::reference(TypeID::template(Vec::new())),
-            TypeIDKind::Array(_) => TypeID::array(TypeID::template(Vec::new())),
-            _ => Self::template(Vec::new()),
+            kind: TypeIDKind::Template(TemplateID { name }),
         }
     }
 }

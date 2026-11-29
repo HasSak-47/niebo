@@ -44,6 +44,11 @@ impl TraitBuilder {
         self
     }
 
+    pub fn set_template(mut self, template: TemplateRes) -> Self {
+        self.template = template;
+        return self;
+    }
+
     pub fn build_def(self) -> Definition {
         Definition {
             kind: DefinitionKind::Trait(Trait {

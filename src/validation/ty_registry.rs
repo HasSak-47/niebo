@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use crate::{
-    ast::{Definition, DefinitionKind},
+    ast::{Definition, DefinitionKind, TraitImplementation, traits::Trait},
     general::{
         naming::QualifiedName,
         types::{
+            templates::TemplateRes,
             typeid::{FunctionType, TypeID},
             typeshape::{TypeKind, TypeShape},
         },
@@ -50,9 +51,21 @@ impl TypeData {
     }
 }
 
+/**
+ * special bullshit case where the trait applies to a templated type
+ * like extend<T> Foo<T> as Bar{}
+ */
+#[derive(Debug)]
+pub struct GenericTrait {
+    res: TemplateRes,
+    trait_data: TraitData,
+}
+
 #[derive(Default, Debug)]
 pub struct TypeRegistry {
     pub types: HashMap<TypeID, TypeData>,
+    pub traits: HashMap<QualifiedName, Trait>,
+    pub generic_impl: HashMap<TypeID, GenericTrait>,
 }
 
 impl TypeRegistry {
@@ -60,21 +73,15 @@ impl TypeRegistry {
         self.types.insert(id.clone(), TypeData::new(shape));
     }
 
-    pub fn type_register_trait(
-        &mut self,
-        id: &TypeID,
-        name: QualifiedName,
-        defs: HashMap<QualifiedName, Definition>,
-    ) {
-        let ty = self.types.get_mut(id).unwrap();
+    pub fn type_register_trait(&mut self, trait_: &TraitImplementation) {
         let mut trait_data = TraitData::default();
-        for (name, def) in defs {
+        for def in &trait_.definitions {
             match &def.kind {
                 DefinitionKind::Type(ty_def) => match &ty_def.kind {
                     TypeKind::Alias(ty) => {
                         trait_data
                             .types
-                            .insert(name.get(0).get_ident().clone(), (**ty).clone());
+                            .insert(def.name.get(0).get_ident().clone(), (**ty).clone());
                     }
                     _ => unreachable!(),
                 },
@@ -83,7 +90,7 @@ impl TypeRegistry {
                     if let TypeIDKind::Function(func_ty) = func_def.decl.into_type().kind {
                         trait_data
                             .methods
-                            .insert(name.get(0).get_ident().clone(), func_ty);
+                            .insert(def.name.get(0).get_ident().clone(), func_ty);
                     } else {
                         unreachable!()
                     }
@@ -91,27 +98,26 @@ impl TypeRegistry {
                 _ => unreachable!(),
             }
         }
-
-        ty.traits.insert(name, trait_data);
+        if !trait_.target.is_template_like() {
+            let ty = self.types.get_mut(&trait_.target).unwrap();
+            ty.traits.insert(trait_.trait_path.clone(), trait_data);
+        } else {
+            self.generic_impl.insert(
+                trait_.target.clone(),
+                GenericTrait {
+                    res: trait_.templates.clone(),
+                    trait_data,
+                },
+            );
+        }
     }
 
     pub fn type_data(&self, id: &TypeID) -> TypeData {
         if let Some(ty_data) = self.types.get(id).clone() {
-            let mut ty_data = ty_data.clone();
-            // should probably cache this bullshit lmao
-            if let Some(template_ty_data) = &self.types.get(&id.to_tempalte_like()) {
-                for (trait_name, trait_defs) in &template_ty_data.traits {
-                    ty_data
-                        .traits
-                        .insert(trait_name.clone(), trait_defs.clone());
-                }
-            }
-
-            return ty_data;
+            let _ty_data = ty_data.clone();
+            todo!("get template data");
         }
-        if let Some(template_ty_data) = self.types.get(&id.to_tempalte_like()) {
-            return template_ty_data.clone();
-        }
-        panic!("type data not found for: {id:?}");
+        todo!("get template data");
+        // panic!("type data not found for: {id:?}");
     }
 }

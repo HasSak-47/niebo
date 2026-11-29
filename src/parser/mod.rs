@@ -205,7 +205,7 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
     for item in inner {
         match item.as_rule() {
             Rule::template_def => {
-                todo!()
+                trait_ = trait_.set_template(handle_template_res(item)?);
             }
             Rule::trait_body => {
                 let body = item.into_inner().next().unwrap();
@@ -384,7 +384,7 @@ fn replace_template_parameters(ty: &mut TypeID, templates: &TemplateRes) {
                 .iter()
                 .find(|res| res.name == name.get(0).ident)
             {
-                *ty = TypeID::template(res.restrictions.clone());
+                *ty = TypeID::template(res.name.clone());
             }
         }
         TypeIDKind::Array(inner)
@@ -826,7 +826,7 @@ mod test {
         );
         assert_eq!(
             implementation.target,
-            TypeID::pointer(TypeID::template(vec![QualifiedName::from("Copy")]))
+            TypeID::pointer(TypeID::template(String::from("T")))
         );
         assert_eq!(implementation.trait_path, QualifiedName::from("Eq"));
 
