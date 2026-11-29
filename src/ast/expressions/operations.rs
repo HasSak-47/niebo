@@ -152,11 +152,14 @@ impl Display for UnaryOperation {
 
 impl Display for BinaryOperation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "({} {} {})",
-            self.operands[0], self.operator, self.operands[1]
-        )
+        match self.operator {
+            BinaryOperator::Index => write!(f, "({}[{}])", self.operands[0], self.operands[1]),
+            _ => write!(
+                f,
+                "({} {} {})",
+                self.operands[0], self.operator, self.operands[1]
+            ),
+        }
     }
 }
 

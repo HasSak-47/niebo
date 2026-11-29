@@ -12,22 +12,22 @@ pub inter Neg {
     fn neg(self: Self) -> Self::Output;
 }
 
-pub inter Sub {
+pub inter Sub<T> {
     type Output;
     fn sub(self: Self, other: T) -> Self::Output;
 }
 
-pub inter Mul {
+pub inter Mul<T> {
     type Output;
     fn mul(self: Self, other: T) -> Self::Output;
 }
 
-pub inter Div {
+pub inter Div<T> {
     type Output;
     fn div(self: Self, other: T) -> Self::Output;
 }
 
-pub inter Mod{
+pub inter Mod<T>{
     type Output;
     fn mod(self: Self, other: T) -> Self::Output;
 }
@@ -58,5 +58,5 @@ pub inter Gre {
 
 pub inter Index<T>{
     type Output;
-    fn index(self: Self, other: T) -> Self::Output;
+    fn index(self: Self, idx: T) -> Self::Output;
 }

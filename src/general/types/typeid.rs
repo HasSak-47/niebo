@@ -6,7 +6,9 @@ use crate::general::naming::{QualifiedName, QualifiedNameSegment};
 pub enum PrimitiveTypeID {
     Bool,
     Int(usize),
+    Isize,
     Uint(usize),
+    Usize,
     Float(usize),
     Void,
 }
@@ -77,6 +79,7 @@ impl std::fmt::Display for TypeIDKind {
         match self {
             Self::Primitive(PrimitiveTypeID::Int(prec)) => write!(f, "i{prec:?}")?,
             Self::MutablePointer(ty) => write!(f, "*mut {}", ty.kind)?,
+            Self::Associated(ty) => write!(f, "{}::{}", ty.owner, ty.member)?,
             // too fucking lazyyy
             other => write!(f, "{other:?}")?,
         }
@@ -152,6 +155,20 @@ impl TypeID {
     pub fn uint() -> Self {
         Self {
             kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(32)),
+            ..TypeID::no_type()
+        }
+    }
+
+    pub fn usize_() -> Self {
+        Self {
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Isize),
+            ..TypeID::no_type()
+        }
+    }
+
+    pub fn isize_() -> Self {
+        Self {
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Usize),
             ..TypeID::no_type()
         }
     }

@@ -10,12 +10,14 @@ use pest_derive::Parser;
 use crate::{
     ast::{
         Definition, DefinitionKind, Implementation, Import, TraitImplementation, Visibility,
-        function::{FunctionBuilder, FunctionDeclaration},
+        function::FunctionBuilder,
         module::{Module, ModuleKind},
         statements::Statement,
+        traits::TraitBuilder,
     },
     general::{
         naming::{QualifiedName, QualifiedNameSegment},
+        templates::TemplateRes,
         types::typeid::TypeID,
     },
 };
@@ -62,11 +64,9 @@ pub fn handle_fn_params<'a>(
     return Ok(builder);
 }
 
-pub fn handle_template_def<'a>(
-    pair: Pair<'a, Rule>,
-) -> anyhow::Result<Vec<(String, Vec<QualifiedName>)>> {
+pub fn handle_template_res<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TemplateRes> {
     assert_eq!(pair.as_rule(), Rule::template_def);
-    let mut templates = Vec::new();
+    let mut res = TemplateRes::default();
     for template in pair.into_inner() {
         assert_eq!(template.as_rule(), Rule::template_ident);
         let mut inner = template.into_inner();
@@ -74,9 +74,9 @@ pub fn handle_template_def<'a>(
         let restrictions = inner
             .map(handle_qualified_name)
             .collect::<anyhow::Result<Vec<_>>>()?;
-        templates.push((ident, restrictions));
+        res.add_restriction(ident, restrictions);
     }
-    Ok(templates)
+    Ok(res)
 }
 
 pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<FunctionBuilder> {
@@ -86,7 +86,7 @@ pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Functio
     let next = inner.next().unwrap();
     match next.as_rule() {
         Rule::template_def => {
-            handle_template_def(next)?;
+            handle_template_res(next)?;
             builder = handle_fn_params(inner.next().unwrap(), builder)?;
         }
         Rule::params => {
@@ -128,8 +128,8 @@ pub fn handle_let_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Statem
     } else {
         None
     };
-    let expr = handle_expression(inner.next().unwrap())?;
 
+    let expr = handle_expression(inner.next().unwrap())?;
     let var = Definition::variable(ident, expr, mutable, ty)?;
 
     return Ok(Statement::Definition(var));
@@ -183,28 +183,22 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
     assert_eq!(pair.as_rule(), Rule::trait_definition);
     let mut inner = pair.into_inner();
     let ident = inner.next().unwrap().as_str().to_string();
-    let mut functions = std::collections::HashMap::new();
-    let mut associated_types = std::collections::HashMap::new();
+    let mut trait_ = TraitBuilder::new(ident);
 
     for item in inner {
         match item.as_rule() {
-            Rule::template_def => {}
+            Rule::template_def => {
+                let def = handle_template_res(item)?;
+            }
             Rule::trait_body => {
                 let body = item.into_inner().next().unwrap();
                 match body.as_rule() {
                     Rule::fn_declaration => {
-                        let builder = handle_fn_declaration(body)?;
-                        let name = builder.ident;
-                        let function = FunctionDeclaration {
-                            constant: builder.constant,
-                            return_ty: builder.ret_ty,
-                            parameters: builder
-                                .params
-                                .into_iter()
-                                .map(|(name, ty)| (name.unwrap(), ty))
-                                .collect(),
-                        };
-                        functions.insert(name, function);
+                        let dec = handle_fn_declaration(body)?.build_dec();
+                        if let DefinitionKind::FunctionDeclaration(function) = dec.kind {
+                            trait_ = trait_
+                                .add_function_declaration(dec.name.get(0).ident.clone(), function);
+                        }
                     }
                     Rule::fn_definition => {
                         todo!()
@@ -224,10 +218,7 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
                             .unwrap()
                             .as_str()
                             .to_string();
-                        associated_types.insert(
-                            name,
-                            crate::ast::traits::AssociatedTypeDeclaration { default: None },
-                        );
+                        trait_ = trait_.add_associated_type(name);
                     }
                     Rule::type_definition => {
                         let definition = body.into_inner().next().unwrap();
@@ -239,12 +230,7 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
                         let mut definition = definition.into_inner();
                         let name = definition.next().unwrap().as_str().to_string();
                         let default = handle_type_expression(definition.next().unwrap())?;
-                        associated_types.insert(
-                            name,
-                            crate::ast::traits::AssociatedTypeDeclaration {
-                                default: Some(default),
-                            },
-                        );
+                        trait_ = trait_.add_associated_type_default(name, default);
                     }
                     un => unreachable!("{un:?}"),
                 }
@@ -253,14 +239,7 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
         }
     }
 
-    Ok(Definition {
-        kind: DefinitionKind::Trait(crate::ast::traits::Trait {
-            functions,
-            associated_types,
-        }),
-        visibility: Visibility::Public,
-        name: ident.into(),
-    })
+    Ok(trait_.build_def())
 }
 
 pub fn handle_path_ident<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<QualifiedNameSegment> {
@@ -351,9 +330,9 @@ pub fn handle_trait_implementation<'a>(
     let mut inner = pair.into_inner();
     let first = inner.next().unwrap();
     let (templates, target_pair) = if first.as_rule() == Rule::template_def {
-        (handle_template_def(first)?, inner.next().unwrap())
+        (handle_template_res(first)?, inner.next().unwrap())
     } else {
-        (Vec::new(), first)
+        (TemplateRes::default(), first)
     };
     let mut target = handle_type_expression(target_pair)?;
     replace_template_parameters(&mut target, &templates);
@@ -377,15 +356,17 @@ pub fn handle_trait_implementation<'a>(
     })
 }
 
-fn replace_template_parameters(ty: &mut TypeID, templates: &[(String, Vec<QualifiedName>)]) {
+fn replace_template_parameters(ty: &mut TypeID, templates: &TemplateRes) {
     use crate::general::types::typeid::TypeIDKind;
     match &mut ty.kind {
         TypeIDKind::Named(name) if name.len() == 1 => {
-            if let Some((_, restrictions)) = templates
+            // WARN: leaky interface bad bad bad!!
+            if let Some(res) = templates
+                .restricted
                 .iter()
-                .find(|(ident, _)| ident == &name.get(0).ident)
+                .find(|res| res.name == name.get(0).ident)
             {
-                *ty = TypeID::template(restrictions.clone());
+                *ty = TypeID::template(res.restrictions.clone());
             }
         }
         TypeIDKind::Array(inner)
@@ -554,6 +535,7 @@ mod test {
     use crate::ast::expressions::literal::*;
     use crate::ast::expressions::operations::*;
     use crate::ast::expressions::*;
+    use crate::general::templates::Restriction;
     #[test]
     fn test_primitive_types() -> anyhow::Result<()> {
         let k = TokenStream::parse(Rule::type_expr, "*const i32")?
@@ -784,7 +766,12 @@ mod test {
         let implementation = handle_trait_implementation(pair)?;
         assert_eq!(
             implementation.templates,
-            vec![("T".to_string(), vec![QualifiedName::from("Copy")])]
+            TemplateRes {
+                restricted: vec![Restriction {
+                    name: "T".to_string(),
+                    restrictions: vec![QualifiedName::from("Copy")]
+                }]
+            }
         );
         assert_eq!(
             implementation.target,

@@ -1,15 +1,21 @@
 use std::collections::HashMap;
 
 use crate::{
-    ast::Definition,
+    ast::{Definition, DefinitionKind},
     general::{
         naming::QualifiedName,
         types::{
             typeid::{FunctionType, TypeID},
-            typeshape::TypeShape,
+            typeshape::{TypeKind, TypeShape},
         },
     },
 };
+
+#[derive(Debug, Default, Clone)]
+pub struct TraitData {
+    pub methods: HashMap<String, FunctionType>,
+    pub types: HashMap<String, TypeID>,
+}
 
 /**
 bare bones type information, that only exists to make sure that the code is type safe
@@ -19,8 +25,7 @@ will be a pain in the ass later cuz I didn't take into account templates
 pub struct TypeData {
     pub shape: TypeShape,
     pub methods: HashMap<String, FunctionType>,
-    // WARN: god is dead
-    pub traits: HashMap<QualifiedName, HashMap<QualifiedName, Definition>>,
+    pub traits: HashMap<QualifiedName, TraitData>,
 }
 
 impl TypeData {
@@ -30,14 +35,6 @@ impl TypeData {
             methods: HashMap::new(),
             traits: HashMap::new(),
         };
-    }
-
-    pub fn register_trait(
-        &mut self,
-        name: QualifiedName,
-        defs: HashMap<QualifiedName, Definition>,
-    ) {
-        self.traits.insert(name, defs);
     }
 
     pub fn generate_int(prec: usize) -> TypeData {
@@ -69,7 +66,33 @@ impl TypeRegistry {
         name: QualifiedName,
         defs: HashMap<QualifiedName, Definition>,
     ) {
-        self.types.get_mut(id).unwrap().register_trait(name, defs);
+        let ty = self.types.get_mut(id).unwrap();
+        let mut trait_data = TraitData::default();
+        for (name, def) in defs {
+            match &def.kind {
+                DefinitionKind::Type(ty_def) => match &ty_def.kind {
+                    TypeKind::Alias(ty) => {
+                        trait_data
+                            .types
+                            .insert(name.get(0).get_ident().clone(), (**ty).clone());
+                    }
+                    _ => unreachable!(),
+                },
+                DefinitionKind::FunctionDefinition(func_def) => {
+                    use crate::general::types::typeid::TypeIDKind;
+                    if let TypeIDKind::Function(func_ty) = func_def.decl.into_type().kind {
+                        trait_data
+                            .methods
+                            .insert(name.get(0).get_ident().clone(), func_ty);
+                    } else {
+                        unreachable!()
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+
+        ty.traits.insert(name, trait_data);
     }
 
     pub fn type_data(&self, id: &TypeID) -> TypeData {

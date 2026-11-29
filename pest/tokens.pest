@@ -217,7 +217,7 @@ mutable_reference_type = { "&" ~ "mut" ~ type_expr }
 
 
 template_type      =  { "template" ~ "<" ~ (identifier ~ ",")* ~ identifier ~ ","? ~ ">" }
-primitive_type     =  { int_type | uint_type | float_type | "bool" | "int" | "uint" | "float" | "string" | "void" }
+primitive_type     =  { int_type | uint_type | float_type | "bool" | "isize" | "usize" | "float" | "string" | "void" }
 prec               = @{ASCII_DIGIT+}
 int_type           =  { "i" ~ prec }
 uint_type          =  { "u" ~ prec }

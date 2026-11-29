@@ -14,7 +14,7 @@ use crate::{
     general::{
         naming::QualifiedName,
         types::{
-            typeid::{TypeID, TypeIDKind},
+            typeid::{AssociatedTypeID, TypeID, TypeIDKind},
             typeshape::TypeShape,
         },
     },
@@ -44,7 +44,10 @@ impl Scope {
 
         anyhow::bail!("failed to find symbol: {name}\n{self:?}");
     }
-    pub fn register_global(&mut self) {}
+
+    pub fn register_global(&mut self, name: &QualifiedName, ty: &TypeID) {
+        self.global.insert(name.clone(), ty.clone());
+    }
 
     pub fn register_local(&mut self, name: &QualifiedName, ty: TypeID) {
         self.local.last_mut().unwrap().insert(name.clone(), ty);
@@ -66,6 +69,8 @@ pub struct Validator {
     scope: Scope,
     current_namespace: QualifiedName,
     current_imports: Vec<QualifiedName>,
+    current_type: Option<TypeID>,
+    current_template: HashMap<String, Vec<QualifiedName>>,
 }
 
 impl Validator {
@@ -118,7 +123,19 @@ impl Validator {
         }
     }
 
+    fn resolve_associated_type_id(&self, ty: &AssociatedTypeID) -> anyhow::Result<TypeID> {
+        match &ty.trait_name {
+            Some(trait_name) => {
+                let data = self.ty_registry.type_data(ty.owner.as_ref());
+                Ok(data.traits[trait_name].types[&ty.member.ident].clone())
+            }
+            None => todo!(),
+        }
+    }
+
     fn resolve_type_id(&self, ty: &mut TypeID) -> anyhow::Result<()> {
+        println!("====");
+        println!("{ty}");
         match &mut ty.kind {
             TypeIDKind::Named(name) => *name = self.resolve_type_name(name)?,
             TypeIDKind::Array(inner)
@@ -136,12 +153,19 @@ impl Validator {
                     self.resolve_type_id(member)?;
                 }
             }
+            TypeIDKind::Associated(associated) => {
+                *ty = self.resolve_associated_type_id(associated)?;
+            }
+            TypeIDKind::Template(_) => {
+                todo!()
+            }
             _ => {}
         }
         Ok(())
     }
 
     fn resolve_imported_name(path: &QualifiedName, module: &Module) -> QualifiedName {
+        // yo what was I cookin here
         if path.len() != 1 {
             return path.clone();
         }
@@ -363,16 +387,17 @@ impl Validator {
                         if ty_data.traits.get(&oper_name).is_none() {
                             anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
                         }
-                        let trait_ = &self.trait_registry[&oper_name];
-                        let ret_ty = trait_.functions[&operator.get(1).ident]
-                            .return_ty
-                            .clone()
-                            .unwrap();
-                        if ret_ty == TypeID::self_() {
-                            operand_ty
-                        } else {
-                            ret_ty
-                        }
+
+                        /* quick and dirty patch to generate associated types for trait return types
+                         */
+                        let mut ret_ty = (*ty_data.traits.get(&oper_name).unwrap().methods
+                            [&operator.get(1).ident]
+                            .ret_ty)
+                            .clone();
+
+                        self.resolve_type_id(&mut ret_ty)?;
+                        println!("{ret_ty}");
+                        ret_ty
                     }
                 }
             }
@@ -400,26 +425,20 @@ impl Validator {
                 if ty_data.traits.get(&oper_name).is_none() {
                     anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
                 }
-                let trait_ = &self.trait_registry[&oper_name];
-                let ret_ty = trait_
-                    .functions
-                    .get(&operator.get(1).ident)
-                    .expect(&format!("could not find: {}", operator.get(1).ident))
-                    .return_ty
-                    .clone()
-                    .unwrap();
-                if ret_ty == TypeID::self_() {
-                    operand_ty
-                } else {
-                    ret_ty
-                }
+                /* quick and dirty patch to generate associated types for trait return types */
+                let trait_ = &ty_data.traits.get(&oper_name).unwrap();
+                let mut ret_ty = *trait_.methods[&operator.get(1).ident].ret_ty.clone();
+
+                self.resolve_type_id(&mut ret_ty)?;
+                println!("{ret_ty}");
+                ret_ty
             }
             EK::Assignment(a, b) => {
                 self.process_expression(a)?;
                 self.process_expression(b)?;
                 if a.ret_ty.as_ref().unwrap() != b.ret_ty.as_ref().unwrap() {
                     anyhow::bail!(
-                        "assigment {a} = {b} has different ret types {} {}",
+                        "assigment {a} = {b} has different ret types '{}' != '{}'",
                         a.ret_ty.as_ref().unwrap(),
                         b.ret_ty.as_ref().unwrap()
                     );
@@ -513,14 +532,13 @@ impl Validator {
         match &def.kind {
             DK::Type(ty_def) => {
                 let ty = TypeID::named(name);
-                let data = TypeData::new(ty_def.clone());
-                self.ty_registry.types.insert(ty, data);
+                self.ty_registry.register_type(ty, ty_def.clone());
             }
             DK::FunctionDefinition(func) => {
-                self.scope.global.insert(name, func.decl.into_type());
+                self.scope.register_global(&name, &func.decl.into_type());
             }
             DK::FunctionC(func) => {
-                self.scope.global.insert(name, func.into_type());
+                self.scope.register_global(&name, &func.into_type());
             }
             DK::Trait(_) | DK::Module(_) => {}
             td => todo!("{td:?}"),

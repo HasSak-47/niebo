@@ -9,9 +9,12 @@ use module::*;
 
 use anyhow::Result;
 
-use crate::general::{
-    naming::QualifiedName,
-    types::{typeid::*, typeshape::TypeShape},
+use crate::{
+    general::templates::{Restriction, TemplateRes},
+    general::{
+        naming::QualifiedName,
+        types::{typeid::*, typeshape::TypeShape},
+    },
 };
 use function::*;
 
@@ -45,7 +48,7 @@ pub struct Implementation {
 pub struct TraitImplementation {
     pub trait_path: QualifiedName,
     pub target: TypeID,
-    pub templates: Vec<(String, Vec<QualifiedName>)>,
+    pub templates: TemplateRes,
     pub definitions: Vec<Definition>,
 }
 

@@ -1,11 +1,14 @@
 use super::expressions::block::Block;
 use super::*;
 use crate::ast::statements::Statement;
+use crate::general::templates::{TemplateRes, TemplateSpec};
 use crate::general::types::typeid::*;
 
 #[derive(Debug, PartialEq)]
 pub struct FunctionBuilder {
     pub ident: String,
+    pub template: TemplateRes,
+    pub specialization: TemplateSpec,
     pub ret_ty: Option<TypeID>,
     pub params: Vec<(Option<String>, TypeID)>,
     pub varidic: bool,
@@ -24,6 +27,8 @@ impl FunctionBuilder {
             params: Vec::new(),
             varidic: false,
             body: None,
+            template: TemplateRes::default(),
+            specialization: TemplateSpec::default(),
         }
     }
 
@@ -64,6 +69,16 @@ impl FunctionBuilder {
         return self;
     }
 
+    pub fn add_restriction(mut self, name: String, res: Vec<QualifiedName>) -> Self {
+        self.template.add_restriction(name, res);
+        return self;
+    }
+
+    pub fn add_specialization(mut self, name: String, ty: TypeID) -> Self {
+        self.specialization.add_specialization(name, ty);
+        return self;
+    }
+
     /**
     adds a definition to the function body e.j.
     let x = 10;
@@ -98,6 +113,25 @@ impl FunctionBuilder {
         };
     }
 
+    pub fn build_dec(self) -> Definition {
+        assert!(self.body.is_none());
+        let f = FunctionDeclaration {
+            constant: self.constant,
+            parameters: self
+                .params
+                .into_iter()
+                .map(|(n, t)| (n.unwrap(), t))
+                .collect(),
+            return_ty: self.ret_ty,
+            template: self.template,
+        };
+        return Definition {
+            kind: DefinitionKind::FunctionDeclaration(f),
+            visibility: self.visibility,
+            name: self.ident.into(),
+        };
+    }
+
     pub fn build_def(self) -> Definition {
         assert!(self.body.is_some());
         let body = self.body.unwrap();
@@ -111,7 +145,9 @@ impl FunctionBuilder {
                     .map(|(n, t)| (n.unwrap(), t))
                     .collect(),
                 return_ty: self.ret_ty,
+                template: self.template,
             },
+            specialization: self.specialization,
         };
 
         return Definition {
@@ -125,6 +161,7 @@ impl FunctionBuilder {
 // since it lives in the AST the types are not yet resolved and are treated as paths
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDefinition {
+    pub specialization: TemplateSpec,
     pub decl: FunctionDeclaration,
     pub body: Block,
 }
@@ -134,6 +171,7 @@ pub struct FunctionDeclaration {
     pub constant: bool,
     pub return_ty: Option<TypeID>,
     pub parameters: Vec<(String, TypeID)>,
+    pub template: TemplateRes,
 }
 
 impl FunctionDeclaration {

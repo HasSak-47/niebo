@@ -1,4 +1,4 @@
-import core::traits::{Add, Neg, Sub, Mul, Div, Eq, NEq, LEq, GEq, Les, Gre, Copy};
+import core::traits::{Add, Neg, Sub, Mul, Div, Eq, NEq, LEq, GEq, Les, Gre, Copy, Index};
 
 extend i8 as Copy {
     fn copy(self: i8) -> i8 { return @copy(self); }
@@ -536,4 +536,9 @@ extend<T> *const T as Eq {
 
 extend<T> *mut T as Eq {
     fn eq(self: *mut T, other: *mut T) -> bool { return @eq_mut_ptr_t(self, other); }
+}
+
+extend<T> *mut T as Index<usize>{
+    type Output = &T;
+    fn index(self: *mut T, idx: usize) -> &T { return @index_ptr_t(self, idx); }
 }

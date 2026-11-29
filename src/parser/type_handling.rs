@@ -20,7 +20,8 @@ fn handle_primitive_type<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<PrimitiveTy
     let Some(next) = inner.next() else {
         return Ok(match raw {
             "bool" => PrimitiveTypeID::Bool,
-            "int" => PrimitiveTypeID::Int(32),
+            "isize" => PrimitiveTypeID::Isize,
+            "usize" => PrimitiveTypeID::Usize,
             un => unreachable!("{un:?}"),
         });
     };
@@ -140,6 +141,11 @@ pub fn handle_type_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TypeID
     let ty = inner.next().unwrap();
     return match ty.as_rule() {
         Rule::primitive_type => Ok(TypeID::primitive(handle_primitive_type(ty)?)),
+        Rule::reference_type => {
+            let mut inner = ty.into_inner();
+            let next = inner.next().unwrap();
+            Ok(TypeID::reference(handle_type_expression(next)?))
+        }
         Rule::mutable_reference_type => {
             let mut inner = ty.into_inner();
             let next = inner.next().unwrap();

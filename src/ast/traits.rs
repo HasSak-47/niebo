@@ -1,3 +1,5 @@
+use crate::general::templates::TemplateRes;
+
 use super::*;
 use std::collections::HashMap;
 
@@ -6,6 +8,7 @@ pub struct TraitBuilder {
     visibility: Visibility,
     functions: HashMap<String, FunctionDeclaration>,
     associated_types: HashMap<String, AssociatedTypeDeclaration>,
+    template: TemplateRes,
 }
 
 impl TraitBuilder {
@@ -13,10 +16,32 @@ impl TraitBuilder {
         let ident = ident.into();
         return Self {
             ident,
+            template: TemplateRes::default(),
             visibility: Visibility::Private,
             functions: HashMap::new(),
             associated_types: HashMap::new(),
         };
+    }
+
+    pub fn add_function_declaration(mut self, name: String, function: FunctionDeclaration) -> Self {
+        self.functions.insert(name, function);
+        self
+    }
+
+    pub fn add_associated_type(mut self, name: String) -> Self {
+        self.associated_types
+            .insert(name, AssociatedTypeDeclaration { default: None });
+        self
+    }
+
+    pub fn add_associated_type_default(mut self, name: String, default: TypeID) -> Self {
+        self.associated_types.insert(
+            name,
+            AssociatedTypeDeclaration {
+                default: Some(default),
+            },
+        );
+        self
     }
 
     pub fn build_def(self) -> Definition {
@@ -24,6 +49,7 @@ impl TraitBuilder {
             kind: DefinitionKind::Trait(Trait {
                 functions: self.functions,
                 associated_types: self.associated_types,
+                template: self.template,
             }),
             visibility: self.visibility,
             name: self.ident.into(),
@@ -57,4 +83,5 @@ pub struct AssociatedTypeDeclaration {
 pub struct Trait {
     pub functions: HashMap<String, FunctionDeclaration>,
     pub associated_types: HashMap<String, AssociatedTypeDeclaration>,
+    pub template: TemplateRes,
 }
