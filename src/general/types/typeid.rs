@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::general::naming::{QualifiedName, QualifiedNameSegment};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -309,13 +311,113 @@ impl TypeID {
      */
     pub fn is_template_like(&self) -> bool {
         match &self.kind {
-            TypeIDKind::Pointer(_) => true,
-            TypeIDKind::MutablePointer(_) => true,
-            TypeIDKind::SelfT => true,
-            TypeIDKind::Reference(_) => true,
-            TypeIDKind::Array(_) => true,
-            TypeIDKind::Function(_) => true,
+            TypeIDKind::Template(_) | TypeIDKind::SelfT => true,
+            TypeIDKind::Array(inner)
+            | TypeIDKind::Pointer(inner)
+            | TypeIDKind::MutablePointer(inner)
+            | TypeIDKind::Reference(inner)
+            | TypeIDKind::MutableReference(inner) => inner.is_template_like(),
+            TypeIDKind::Function(function) => {
+                function
+                    .params
+                    .iter()
+                    .any(|param| param.ty.is_template_like())
+                    || function.ret_ty.is_template_like()
+            }
+            TypeIDKind::Named(name) => name
+                .v
+                .iter()
+                .any(|segment| segment.template_spec.iter().any(TypeID::is_template_like)),
+            TypeIDKind::Associated(associated) => associated.owner.is_template_like(),
+            TypeIDKind::Struct(data) => data
+                .members
+                .iter()
+                .any(|(_, member)| member.is_template_like()),
+            TypeIDKind::Union(data) => data
+                .members
+                .iter()
+                .any(|(_, member)| member.is_template_like()),
             _ => false,
+        }
+    }
+
+    pub fn substitute_templates(&self, substitutions: &HashMap<String, TypeID>) -> TypeID {
+        let substitute_name = |name: &QualifiedName| QualifiedName {
+            v: name
+                .v
+                .iter()
+                .map(|segment| QualifiedNameSegment {
+                    ident: segment.ident.clone(),
+                    template_spec: segment
+                        .template_spec
+                        .iter()
+                        .map(|ty| ty.substitute_templates(substitutions))
+                        .collect(),
+                })
+                .collect(),
+        };
+
+        match &self.kind {
+            TypeIDKind::Template(template) => substitutions
+                .get(&template.name)
+                .cloned()
+                .unwrap_or_else(|| self.clone()),
+            TypeIDKind::Array(inner) => TypeID::array(inner.substitute_templates(substitutions)),
+            TypeIDKind::Pointer(inner) => {
+                TypeID::pointer(inner.substitute_templates(substitutions))
+            }
+            TypeIDKind::MutablePointer(inner) => {
+                TypeID::mutable_pointer(inner.substitute_templates(substitutions))
+            }
+            TypeIDKind::Reference(inner) => {
+                TypeID::reference(inner.substitute_templates(substitutions))
+            }
+            TypeIDKind::MutableReference(inner) => {
+                TypeID::mutable_reference(inner.substitute_templates(substitutions))
+            }
+            TypeIDKind::Function(function) => TypeID {
+                kind: TypeIDKind::Function(FunctionType {
+                    params: function
+                        .params
+                        .iter()
+                        .map(|param| Params {
+                            name: param.name.clone(),
+                            ty: param.ty.substitute_templates(substitutions),
+                        })
+                        .collect(),
+                    ret_ty: Box::new(function.ret_ty.substitute_templates(substitutions)),
+                    varidic: function.varidic,
+                }),
+            },
+            TypeIDKind::Named(name) => TypeID::named(substitute_name(name)),
+            TypeIDKind::Associated(associated) => TypeID {
+                kind: TypeIDKind::Associated(AssociatedTypeID {
+                    owner: Box::new(associated.owner.substitute_templates(substitutions)),
+                    member: QualifiedNameSegment {
+                        ident: associated.member.ident.clone(),
+                        template_spec: associated
+                            .member
+                            .template_spec
+                            .iter()
+                            .map(|ty| ty.substitute_templates(substitutions))
+                            .collect(),
+                    },
+                    trait_name: associated.trait_name.as_ref().map(substitute_name),
+                }),
+            },
+            TypeIDKind::Struct(data) => TypeID::struct_t(
+                data.members
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ty.substitute_templates(substitutions)))
+                    .collect(),
+            ),
+            TypeIDKind::Union(data) => TypeID::union(
+                data.members
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ty.substitute_templates(substitutions)))
+                    .collect(),
+            ),
+            _ => self.clone(),
         }
     }
 

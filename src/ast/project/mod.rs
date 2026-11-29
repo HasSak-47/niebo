@@ -39,6 +39,7 @@ mod chmura {
 
 #[derive(Debug, Clone)]
 pub struct Project {
+    pub source_string: String,
     pub root_module: Module,
     pub external_projects: HashMap<String, Project>,
     pub name: String,
@@ -121,10 +122,12 @@ impl Project {
         let mut file = File::open(path)?;
         file.read_to_string(&mut buffer)?;
 
-        let mut root = parse_module_with_namespace_and_source(buffer, &QualifiedName::new(), path)?;
+        let mut root =
+            parse_module_with_namespace_and_source(&buffer, &QualifiedName::new(), path)?;
         Self::add_core_imports(&mut root);
 
         let mut project = Project {
+            source_string: buffer,
             root_module: root,
             external_projects: HashMap::new(),
             name: "".into(),
@@ -175,10 +178,11 @@ impl Project {
 
         let project_namespace = QualifiedName::from(chmura.project.name.clone());
         let mut root =
-            parse_module_with_namespace_and_source(buffer, &project_namespace, &entry_path)?;
+            parse_module_with_namespace_and_source(&buffer, &project_namespace, &entry_path)?;
 
         Self::load_modules(&mut root, src_path)?;
         let project = Project {
+            source_string: buffer,
             root_module: root,
             external_projects: HashMap::new(),
             name: chmura.project.name,

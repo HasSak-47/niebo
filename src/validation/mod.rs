@@ -9,11 +9,11 @@ use crate::{
         expressions::{Expression, call::Call, operations::UnaryOperator},
         module::Module,
         project::Project,
-        traits::Trait,
     },
     general::{
         naming::QualifiedName,
         types::{
+            templates::TemplateRes,
             typeid::{AssociatedTypeID, TypeID, TypeIDKind},
             typeshape::TypeShape,
         },
@@ -62,9 +62,39 @@ impl Scope {
     }
 }
 
+/*
+ * NOTE: shit ass should be just be in the scope
+ * but probably should change stuff and too lazy to do that!
+ */
+#[derive(Default, Debug)]
+pub struct TemplateScope {
+    scope: Vec<TemplateRes>,
+}
+
+impl TemplateScope {
+    pub fn get_restriction(&self, ident: &String) -> &Vec<QualifiedName> {
+        for scope in self.scope.iter().rev() {
+            for res in &scope.restricted {
+                if res.name == *ident {
+                    return &res.restrictions;
+                }
+            }
+        }
+        panic!("{ident} not found in template scope");
+    }
+
+    pub fn push_scope(&mut self, template: TemplateRes) {
+        self.scope.push(template);
+    }
+    pub fn pop_scope(&mut self) {
+        self.scope.pop();
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct Validator {
     ty_registry: TypeRegistry,
+    templ_scope: TemplateScope,
     scope: Scope,
     current_namespace: QualifiedName,
     current_imports: Vec<QualifiedName>,
@@ -131,8 +161,6 @@ impl Validator {
     }
 
     fn resolve_type_id(&self, ty: &mut TypeID) -> anyhow::Result<()> {
-        println!("====");
-        println!("{ty}");
         match &mut ty.kind {
             TypeIDKind::Named(name) => *name = self.resolve_type_name(name)?,
             TypeIDKind::Array(inner)
@@ -180,11 +208,11 @@ impl Validator {
     }
 
     /*
-     * register module definitions
+     * register module definitions and expand path names
      */
-    fn register_module(&mut self, module: &Module) -> anyhow::Result<()> {
-        for definition in &module.definitions {
-            match &definition.kind {
+    fn register_module(&mut self, module: &mut Module) -> anyhow::Result<()> {
+        for definition in &mut module.definitions {
+            match &mut definition.kind {
                 DefinitionKind::Module(child) => self.register_module(child)?,
                 DefinitionKind::Trait(trait_) => {
                     self.ty_registry
@@ -201,10 +229,22 @@ impl Validator {
             }
         }
 
+        // fuck you borrow checker
+        let mut map = HashMap::new();
         for trait_ in &module.trait_impls {
-            let trait_name = Self::resolve_imported_name(&trait_.trait_path, module);
-            if !self.ty_registry.traits.contains_key(&trait_name) {
-                anyhow::bail!("implementation refers to unknown trait: {trait_name}");
+            map.insert(
+                trait_.trait_path.clone(),
+                Self::resolve_imported_name(&trait_.trait_path, module),
+            );
+        }
+
+        for trait_ in &mut module.trait_impls {
+            trait_.trait_path = map[&trait_.trait_path].clone();
+            if !self.ty_registry.traits.contains_key(&trait_.trait_path) {
+                anyhow::bail!(
+                    "implementation refers to unknown trait: {}",
+                    trait_.trait_path
+                );
             }
 
             self.ty_registry.type_register_trait(&trait_);
@@ -277,7 +317,7 @@ impl Validator {
                         .traits
                         .get(&trait_name)
                         .expect(&format!("couldn't find trait: '{trait_name}'"));
-                    let method = trait_.functions.get(&method_name).unwrap();
+                    let _method = trait_.functions.get(&method_name).unwrap();
 
                     todo!()
                 }
@@ -352,7 +392,6 @@ impl Validator {
                             .clone();
 
                         self.resolve_type_id(&mut ret_ty)?;
-                        println!("{ret_ty}");
                         ret_ty
                     }
                 }
@@ -384,9 +423,9 @@ impl Validator {
                 /* quick and dirty patch to generate associated types for trait return types */
                 let trait_ = &ty_data.traits.get(&oper_name).unwrap();
                 let mut ret_ty = *trait_.methods[&operator.get(1).ident].ret_ty.clone();
+                println!("{trait_:?}");
 
                 self.resolve_type_id(&mut ret_ty)?;
-                println!("{ret_ty}");
                 ret_ty
             }
             EK::Assignment(a, b) => {
@@ -507,10 +546,10 @@ impl Validator {
         mut project: Project,
         ccache: &mut CCache<'a>,
     ) -> anyhow::Result<()> {
-        for dependency in project.external_projects.values() {
-            self.register_module(&dependency.root_module)?;
+        for dependency in project.external_projects.values_mut() {
+            self.register_module(&mut dependency.root_module)?;
         }
-        self.register_module(&project.root_module)?;
+        self.register_module(&mut project.root_module)?;
 
         self.current_namespace = QualifiedName::from(project.name.clone());
         self.current_imports = project
@@ -532,6 +571,12 @@ impl Validator {
             }
         }
 
+        for (name, project) in &mut project.external_projects {
+            for def in &mut project.root_module.definitions {
+                self.process_definition(def)?;
+            }
+        }
+        println!("{project:#?}");
         for def in &mut project.root_module.definitions {
             self.process_definition(def)?;
         }
