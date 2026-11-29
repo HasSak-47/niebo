@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::general::naming::QualifiedName;
+use crate::general::naming::{QualifiedName, QualifiedNameSegment};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PrimitiveTypeID {
@@ -44,6 +44,13 @@ pub struct TemplateID {
     pub restrictions: Vec<QualifiedName>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AssociatedTypeID {
+    pub owner: Box<TypeID>,
+    pub member: QualifiedNameSegment,
+    pub trait_name: Option<QualifiedName>,
+}
+
 /**
  * this is like a QualifiedName but exclusive for types
  */
@@ -62,7 +69,7 @@ pub enum TypeIDKind {
     SelfT,
     // A Custom type, like a struct Foo, enum Bar, type Baz
     Named(QualifiedName),
-    Associated(Box<TypeID>),
+    Associated(AssociatedTypeID),
 }
 
 impl std::fmt::Display for TypeIDKind {
@@ -265,9 +272,17 @@ impl TypeID {
         }
     }
 
-    pub fn associated(ty: TypeID) -> Self {
+    pub fn associated<M: Into<QualifiedNameSegment>>(
+        owner: TypeID,
+        member: M,
+        trait_name: Option<QualifiedName>,
+    ) -> Self {
         Self {
-            kind: TypeIDKind::Associated(Box::new(ty)),
+            kind: TypeIDKind::Associated(AssociatedTypeID {
+                owner: Box::new(owner),
+                member: member.into(),
+                trait_name,
+            }),
             ..TypeID::no_type()
         }
     }

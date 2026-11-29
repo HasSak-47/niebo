@@ -5,6 +5,7 @@ pub struct TraitBuilder {
     ident: String,
     visibility: Visibility,
     functions: HashMap<String, FunctionDeclaration>,
+    associated_types: HashMap<String, AssociatedTypeDeclaration>,
 }
 
 impl TraitBuilder {
@@ -14,6 +15,7 @@ impl TraitBuilder {
             ident,
             visibility: Visibility::Private,
             functions: HashMap::new(),
+            associated_types: HashMap::new(),
         };
     }
 
@@ -21,6 +23,7 @@ impl TraitBuilder {
         Definition {
             kind: DefinitionKind::Trait(Trait {
                 functions: self.functions,
+                associated_types: self.associated_types,
             }),
             visibility: self.visibility,
             name: self.ident.into(),
@@ -46,6 +49,12 @@ inter Foo {
 
  */
 #[derive(Debug, Clone, PartialEq)]
+pub struct AssociatedTypeDeclaration {
+    pub default: Option<TypeID>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Trait {
     pub functions: HashMap<String, FunctionDeclaration>,
+    pub associated_types: HashMap<String, AssociatedTypeDeclaration>,
 }

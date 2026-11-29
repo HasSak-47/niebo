@@ -1,7 +1,7 @@
 pub mod clib;
 pub mod ty_registry;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::{
     ast::{
@@ -14,7 +14,7 @@ use crate::{
     general::{
         naming::QualifiedName,
         types::{
-            typeid::{FunctionType, TypeID, TypeIDKind},
+            typeid::{TypeID, TypeIDKind},
             typeshape::TypeShape,
         },
     },
@@ -546,6 +546,8 @@ impl Validator {
             .filter(|import| !import.c_import)
             .map(|import| import.path.clone())
             .collect();
+
+        // TODO: Resolve associated expressions and types
 
         for import in &project.root_module.imports {
             if import.c_import {

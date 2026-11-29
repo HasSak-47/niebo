@@ -184,6 +184,7 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
     let mut inner = pair.into_inner();
     let ident = inner.next().unwrap().as_str().to_string();
     let mut functions = std::collections::HashMap::new();
+    let mut associated_types = std::collections::HashMap::new();
 
     for item in inner {
         match item.as_rule() {
@@ -212,7 +213,39 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
                         //     functions.insert(def.name, function);
                         // }
                     }
-                    Rule::type_definition | Rule::type_declaration => {}
+                    Rule::type_declaration => {
+                        let declaration = body.into_inner().next().unwrap();
+                        if declaration.as_rule() != Rule::alias_declaration {
+                            anyhow::bail!("only `type Name;` declarations are supported in traits");
+                        }
+                        let name = declaration
+                            .into_inner()
+                            .next()
+                            .unwrap()
+                            .as_str()
+                            .to_string();
+                        associated_types.insert(
+                            name,
+                            crate::ast::traits::AssociatedTypeDeclaration { default: None },
+                        );
+                    }
+                    Rule::type_definition => {
+                        let definition = body.into_inner().next().unwrap();
+                        if definition.as_rule() != Rule::alias_definition {
+                            anyhow::bail!(
+                                "only `type Name = Type;` definitions are supported in traits"
+                            );
+                        }
+                        let mut definition = definition.into_inner();
+                        let name = definition.next().unwrap().as_str().to_string();
+                        let default = handle_type_expression(definition.next().unwrap())?;
+                        associated_types.insert(
+                            name,
+                            crate::ast::traits::AssociatedTypeDeclaration {
+                                default: Some(default),
+                            },
+                        );
+                    }
                     un => unreachable!("{un:?}"),
                 }
             }
@@ -221,7 +254,10 @@ pub fn handle_trait_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Defi
     }
 
     Ok(Definition {
-        kind: DefinitionKind::Trait(crate::ast::traits::Trait { functions }),
+        kind: DefinitionKind::Trait(crate::ast::traits::Trait {
+            functions,
+            associated_types,
+        }),
         visibility: Visibility::Public,
         name: ident.into(),
     })
@@ -547,6 +583,19 @@ mod test {
 
         Ok(())
     }
+
+    #[test]
+    fn self_associated_type_is_a_projection() -> anyhow::Result<()> {
+        let projection = TokenStream::parse(Rule::type_expr, "Self::Output")?
+            .next()
+            .unwrap();
+        assert_eq!(
+            handle_type_expression(projection)?,
+            TypeID::associated(TypeID::self_(), "Output", None)
+        );
+
+        Ok(())
+    }
     #[test]
     fn test_operator_precedence_1() -> anyhow::Result<()> {
         let k = TokenStream::parse(Rule::expression, "a().b + c.d()")?
@@ -675,6 +724,26 @@ mod test {
     fn test_function<T: Add<T>>(t: T) -> T ;
 }",
         )?;
+
+        let definition = TokenStream::parse(
+            Rule::definition,
+            "inter Iterator { type Item; type Fallback = i32; fn next() -> Self::Item; }",
+        )?
+        .next()
+        .unwrap();
+        let definition = handle_definition(definition, &QualifiedName::new())?;
+        let DefinitionKind::Trait(trait_) = definition.kind else {
+            unreachable!()
+        };
+        assert_eq!(trait_.associated_types["Item"].default, None);
+        assert_eq!(
+            trait_.associated_types["Fallback"].default,
+            Some(TypeID::int())
+        );
+        assert_eq!(
+            trait_.functions["next"].return_ty,
+            Some(TypeID::associated(TypeID::self_(), "Item", None))
+        );
 
         return Ok(());
     }

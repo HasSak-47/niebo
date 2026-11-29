@@ -162,6 +162,15 @@ pub fn handle_type_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TypeID
                 && path.get(0).template_spec.is_empty()
             {
                 Ok(TypeID::self_())
+            } else if path.len() == 2
+                && path.get(0).ident == "Self"
+                && path.get(0).template_spec.is_empty()
+            {
+                Ok(TypeID::associated(
+                    TypeID::self_(),
+                    path.get(1).clone(),
+                    None,
+                ))
             } else {
                 Ok(TypeID::named(path))
             }
