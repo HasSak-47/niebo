@@ -6,9 +6,7 @@ use std::collections::HashMap;
 use crate::{
     ast::{
         Definition, DefinitionKind,
-        expressions::{
-            Expression, ValueKind, call::Call, intrinsic::IntrinsicKind, operations::UnaryOperator,
-        },
+        expressions::{Expression, ValueKind, call::Call, intrinsic::IntrinsicKind},
         module::Module,
         project::Project,
     },
@@ -318,6 +316,7 @@ impl Validator {
             EK::StructInit(_) => ValueKind::Value,
             EK::Call(_) => ValueKind::Value,
             EK::UnaryOperation(_) => ValueKind::Value,
+            EK::Reference(_) => ValueKind::Value,
             EK::BinaryOperation(_) => ValueKind::Value,
             EK::Block(_) => ValueKind::Value,
             EK::If(_) => ValueKind::Value,
@@ -422,34 +421,37 @@ impl Validator {
                 self.process_expression(exp)?;
                 ty_id.clone()
             }
+            EK::Reference(reference) => {
+                self.process_expression(&mut reference.operand)?;
+                let operand_ty = reference.operand.ret_ty.clone().unwrap();
+                if reference.mutable {
+                    TypeID::mutable_reference(operand_ty)
+                } else {
+                    TypeID::reference(operand_ty)
+                }
+            }
             EK::UnaryOperation(oper) => {
                 self.process_expression(&mut oper.operand)?;
                 let operand_ty = oper.operand.ret_ty.clone().unwrap();
-                match oper.operator {
-                    // special unary case
-                    UnaryOperator::Ref => TypeID::reference(operand_ty),
-                    _ => {
-                        let ty_data = &self.ty_registry.type_data(&operand_ty);
-                        let operator = oper.operator.into_operation_call();
-                        // shitty mapping from operator to the trait lmao
-                        let oper_name =
-                            QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
+                let ty_data = &self.ty_registry.type_data(&operand_ty);
+                let operator = oper.operator.into_operation_call();
+                // shitty mapping from operator to the trait lmao
+                let oper_name =
+                    QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
 
-                        if ty_data.traits.get(&oper_name).is_none() {
-                            anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
-                        }
-
-                        /* quick and dirty patch to generate associated types for trait return types
-                         */
-                        let mut ret_ty = (*ty_data.traits.get(&oper_name).unwrap().methods
-                            [&operator.get(1).ident]
-                            .ret_ty)
-                            .clone();
-
-                        self.resolve_type_id(&mut ret_ty)?;
-                        ret_ty
-                    }
+                if ty_data.traits.get(&oper_name).is_none() {
+                    anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
                 }
+
+                /* quick and dirty patch to generate associated types for trait return types
+                 */
+                let mut ret_ty = (*ty_data.traits.get(&oper_name).unwrap().methods
+                    [&operator.get(1).ident]
+                    .ret_ty)
+                    .clone();
+
+                self.resolve_type_id(&mut ret_ty)?;
+                ret_ty
             }
             EK::If(conditional) => {
                 self.process_expression(&mut conditional.condition)?;

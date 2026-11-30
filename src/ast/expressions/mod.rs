@@ -7,6 +7,7 @@ pub mod literal;
 pub mod loops;
 pub mod member_access;
 pub mod operations;
+pub mod reference;
 
 use std::fmt::Display;
 
@@ -23,6 +24,7 @@ use crate::{
             loops::{LoopExpression, WhileLoop},
             member_access::{MemberAccess, MethodCall},
             operations::{BinaryOperation, BinaryOperator, UnaryOperation, UnaryOperator},
+            reference::Reference,
         },
     },
     general::{
@@ -30,6 +32,14 @@ use crate::{
         types::typeid::TypeID,
     },
 };
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TraitCall {
+    pub self_: TypeID,
+    pub trait_name: QualifiedName,
+    pub method: QualifiedNameSegment,
+    pub params: Vec<Expression>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExpressionKind {
@@ -45,11 +55,14 @@ pub enum ExpressionKind {
     Intrinsic(Intrinsic),
     BinaryOperation(BinaryOperation),
     UnaryOperation(UnaryOperation),
+    Reference(Reference),
     Call(Call),
     Assignment(Expression, Expression),
     Casting(Expression, TypeID),
     // like Foo::bar
     Associated(TypeID, QualifiedName),
+    // like <Foo as Bar>::baz
+    TraitCall(TraitCall),
 }
 
 impl Display for ExpressionKind {
@@ -66,11 +79,23 @@ impl Display for ExpressionKind {
             ExpressionKind::Intrinsic(a) => write!(f, "{}", a),
             ExpressionKind::BinaryOperation(a) => write!(f, "{}", a),
             ExpressionKind::UnaryOperation(a) => write!(f, "{}", a),
+            ExpressionKind::Reference(a) => write!(f, "{}", a),
             ExpressionKind::Call(a) => write!(f, "{}", a),
             ExpressionKind::Assignment(a, b) => write!(f, "({} = {})", a, b),
             ExpressionKind::StructInit(a) => write!(f, "{}", a),
             ExpressionKind::Casting(a, b) => write!(f, "({} as {})", a, b),
             ExpressionKind::Associated(a, b) => write!(f, "{}::{}", a, b),
+            ExpressionKind::TraitCall(call) => write!(
+                f,
+                "<Self as {}>::{}({})",
+                call.trait_name,
+                call.method,
+                call.params
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         }
     }
 }
@@ -220,8 +245,30 @@ impl Expression {
         }));
     }
 
+    pub fn reference(operand: Expression, mutable: bool) -> Self {
+        Self::new(ExpressionKind::Reference(Reference { operand, mutable }))
+    }
+
     pub fn call(called: Expression, params: Vec<Expression>) -> Self {
         Self::new(ExpressionKind::Call(Call::new(called, params)))
+    }
+
+    pub fn trait_call(
+        self_: TypeID,
+        trait_name: QualifiedName,
+        method: QualifiedNameSegment,
+        params: Vec<Expression>,
+    ) -> Self {
+        Self::new(ExpressionKind::TraitCall(TraitCall {
+            self_,
+            trait_name,
+            method,
+            params,
+        }))
+    }
+
+    pub fn associated(owner: TypeID, member: QualifiedName) -> Self {
+        Self::new(ExpressionKind::Associated(owner, member))
     }
 
     pub fn simple_desugar(&self) -> Self {

@@ -325,6 +325,7 @@ fn handle_expression_prefix<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Operatio
     match inner.as_rule() {
         Rule::unary_operator_prefix => match inner.as_str() {
             "&" => Ok(Operation::Unary(UnaryOperator::Ref)),
+            "&mut" => Ok(Operation::Unary(UnaryOperator::MutableRef)),
             _ => unreachable!(),
         },
 

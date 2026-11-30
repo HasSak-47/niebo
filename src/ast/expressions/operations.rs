@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-use crate::{ast::expressions::call::Call, general::naming::QualifiedName};
+use crate::general::{naming::QualifiedName, types::typeid::TypeID};
 
 use super::Expression;
 
@@ -76,7 +76,8 @@ impl BinaryOperator {
             _ => todo!(),
         };
 
-        let mut path = QualifiedName::from(operation);
+        let mut path = QualifiedName::from("core::traits");
+        path.add_segment(operation);
         path.add_segment(method);
         path
     }
@@ -89,6 +90,7 @@ pub enum UnaryOperator {
     Deref,
     // T o -> U
     Ref,
+    MutableRef,
     // T o -> T
     Negation,
     Increase,
@@ -107,11 +109,11 @@ impl UnaryOperator {
             UnaryOperator::Negation => ("Neg", "neg"),
             UnaryOperator::Increase => ("Inc", "ing"),
             UnaryOperator::Decrease => ("Dec", "dec"),
-            UnaryOperator::Ref => ("Ref", "ref"),
             td => todo!("{td:?}"),
         };
 
-        let mut path = QualifiedName::from(operation);
+        let mut path = QualifiedName::from("core::traits");
+        path.add_segment(operation);
         path.add_segment(method);
         path
     }
@@ -122,6 +124,7 @@ impl Display for UnaryOperator {
         match self {
             Self::Deref => write!(f, "*"),
             Self::Ref => write!(f, "&"),
+            Self::MutableRef => write!(f, "&mut"),
             Self::Negation => write!(f, "-"),
 
             Self::Increase => write!(f, "--"),
@@ -169,10 +172,9 @@ impl UnaryOperation {
     }
 
     pub fn simple_desugar(&self) -> Expression {
-        return Expression::call(
-            Expression::identifier(self.operator.into_operation_call()),
-            vec![self.operand.clone()],
-        );
+        let mut path = self.operator.into_operation_call();
+        let method = path.v.pop().unwrap();
+        Expression::trait_call(TypeID::self_(), path, method, vec![self.operand.clone()])
     }
 }
 
@@ -185,9 +187,13 @@ impl BinaryOperation {
     }
 
     pub fn simple_desugar(&self) -> Expression {
-        return Expression::call(
-            Expression::identifier(self.operator.into_operation_call()),
+        let mut path = self.operator.into_operation_call();
+        let method = path.v.pop().unwrap();
+        Expression::trait_call(
+            TypeID::self_(),
+            path,
+            method,
             vec![self.operands[0].clone(), self.operands[1].clone()],
-        );
+        )
     }
 }

@@ -614,6 +614,22 @@ mod test {
     }
 
     #[test]
+    fn test_mutable_reference_expression() -> anyhow::Result<()> {
+        let expression = TokenStream::parse(Rule::expression, "&mut value")?
+            .next()
+            .unwrap();
+
+        assert_eq!(
+            handle_expression(expression)?,
+            Expression::unary_operation(
+                UnaryOperator::MutableRef,
+                Expression::identifier("value"),
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
     fn test_member_access() -> anyhow::Result<()> {
         //  TODO: check that the postfix is correct
         // expression postfix:call postfix:access postfix:call

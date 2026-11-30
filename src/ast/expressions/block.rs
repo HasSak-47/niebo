@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use super::Expression;
 use crate::ast::statements::Statement;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {

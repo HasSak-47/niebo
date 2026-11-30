@@ -48,10 +48,11 @@ impl WhileLoop {
         let id = self.label.clone();
         let while_header_ = ConditionalBuilder::new(
             self.condition.clone(),
-            Expression::block(crate::ast::expressions::block::Block {
-                statements: vec![crate::ast::statements::Statement::Break(id.clone())],
-            }),
-        );
+            Expression::block(crate::ast::expressions::block::Block::new()),
+        )
+        .set_else(Expression::block(crate::ast::expressions::block::Block {
+            statements: vec![crate::ast::statements::Statement::Break(id.clone())],
+        }));
 
         let mut body = crate::ast::expressions::Block::new();
         body.add_statement(crate::ast::statements::Statement::Expression(

@@ -41,10 +41,11 @@ enum Mode {
 fn main() -> anyhow::Result<()> {
     init_custom_env("NIEBOC_LOG");
     let cli = Cli::parse();
-    let project = match cli.mode {
+    let mut project = match cli.mode {
         Mode::Script => Project::load_script(&cli.path)?,
         Mode::Project => Project::load(&cli.path)?,
     };
+    crate::ast::desugar::project(&mut project);
 
     let mut v = Validator::new();
     let clang = Clang::new().unwrap();
