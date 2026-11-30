@@ -321,6 +321,7 @@ impl Validator {
             EK::BinaryOperation(_) => ValueKind::Value,
             EK::Block(_) => ValueKind::Value,
             EK::If(_) => ValueKind::Value,
+            EK::Loop(_) => ValueKind::Value,
             EK::While(_) => ValueKind::Value,
             EK::Assignment(_, _) => ValueKind::Value,
             EK::Casting(_, _) => ValueKind::Value,
@@ -483,7 +484,23 @@ impl Validator {
                 let mut ret_ty = *trait_.methods[&operator.get(1).ident].ret_ty.clone();
 
                 self.resolve_type_id(&mut ret_ty)?;
-                ret_ty
+                // fuck it a[b] should desugar into *Index(a,b), instead of Index(a,b)
+                // but too lazy to implement desugaring rn
+                if operator.get(0).ident == "Index" {
+                    if let TypeIDKind::Reference(r) = ret_ty.kind {
+                        (*r).clone()
+                    } else {
+                        unreachable!()
+                    }
+                } else if operator.get(0).ident == "IndexMut" {
+                    if let TypeIDKind::MutableReference(r) = ret_ty.kind {
+                        (*r).clone()
+                    } else {
+                        unreachable!()
+                    }
+                } else {
+                    ret_ty
+                }
             }
             EK::Assignment(a, b) => {
                 self.process_expression(a)?;
@@ -545,6 +562,12 @@ impl Validator {
                 | IntrinsicKind::GreF { .. } => TypeID::bool(),
                 td => todo!("{td:?}"),
             },
+            EK::While(while_) => {
+                self.process_expression(&mut while_.condition)?;
+                self.process_expression(&mut while_.then)?;
+
+                while_.condition.ret_ty.clone().unwrap()
+            }
 
             td => todo!("{td:?}"),
         });

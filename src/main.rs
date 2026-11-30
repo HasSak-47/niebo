@@ -11,6 +11,7 @@ use pretty_env_logger::init_custom_env;
 
 mod ast;
 mod general;
+mod llvm;
 mod parser;
 mod validation;
 
