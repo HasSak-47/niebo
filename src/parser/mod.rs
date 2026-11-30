@@ -4,16 +4,16 @@ mod type_handling;
 use expressions::{handle_block_expression, handle_expression};
 use type_handling::*;
 
-use pest::{Parser, iterators::Pair};
+use pest::{iterators::Pair, Parser};
 use pest_derive::Parser;
 
 use crate::{
     ast::{
-        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Visibility,
         function::FunctionBuilder,
         module::{Module, ModuleKind},
         statements::Statement,
         traits::TraitBuilder,
+        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Visibility,
     },
     general::{
         naming::{QualifiedName, QualifiedNameSegment},
@@ -104,8 +104,11 @@ pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Functio
     let next = inner.next().unwrap();
     match next.as_rule() {
         Rule::template_def => {
-            handle_template_res(next)?;
+            builder = builder.set_restriction(handle_template_res(next)?);
             builder = handle_fn_params(inner.next().unwrap(), builder)?;
+            if let Some(return_ty) = inner.next() {
+                builder = builder.set_ret_ty(handle_type_expression(return_ty)?);
+            }
         }
         Rule::fn_params => {
             builder = handle_fn_params(next, builder)?;
@@ -158,6 +161,7 @@ pub fn handle_statement<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Statement> {
         Rule::statement,
         "non statement reached handle_statement!"
     );
+    let source = crate::ast::SourceInfo::from_pest_span(pair.as_span());
     let mut inner = pair.into_inner();
 
     let next = inner.next().unwrap();
@@ -179,7 +183,8 @@ pub fn handle_statement<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Statement> {
         }
         Rule::import | Rule::const_definition | Rule::continue_statement => todo!(),
         un => unreachable!("{un:?}"),
-    });
+    }
+    .with_source(source));
 }
 
 pub fn handle_fn_definitions<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Definition> {
@@ -352,8 +357,7 @@ pub fn handle_trait_implementation<'a>(
     } else {
         (TemplateRes::default(), first)
     };
-    let mut target = handle_type_expression(target_pair)?;
-    replace_template_parameters(&mut target, &templates);
+    let target = handle_type_expression(target_pair)?;
     let trait_path = handle_qualified_name(inner.next().unwrap())?;
     let mut definitions = Vec::new();
 
@@ -372,30 +376,6 @@ pub fn handle_trait_implementation<'a>(
         templates,
         definitions,
     })
-}
-
-fn replace_template_parameters(ty: &mut TypeID, templates: &TemplateRes) {
-    use crate::general::types::typeid::TypeIDKind;
-    match &mut ty.kind {
-        TypeIDKind::Named(name) if name.len() == 1 => {
-            // WARN: leaky interface bad bad bad!!
-            if let Some(res) = templates
-                .restricted
-                .iter()
-                .find(|res| res.name == name.get(0).ident)
-            {
-                *ty = TypeID::template(res.name.clone());
-            }
-        }
-        TypeIDKind::Array(inner)
-        | TypeIDKind::Pointer(inner)
-        | TypeIDKind::MutablePointer(inner)
-        | TypeIDKind::Reference(inner)
-        | TypeIDKind::MutableReference(inner) => {
-            replace_template_parameters(inner, templates);
-        }
-        _ => {}
-    }
 }
 
 pub fn handle_module_definition<'a>(
@@ -428,6 +408,7 @@ pub fn handle_definition<'a>(
         Rule::definition,
         "a non Rule::definition reached handle_definitions"
     );
+    let source = crate::ast::SourceInfo::from_pest_span(pair.as_span());
     let mut inner = pair.into_inner();
 
     let vis = if let Rule::visibility = inner.peek().unwrap().as_rule() {
@@ -449,6 +430,7 @@ pub fn handle_definition<'a>(
     definition.visibility = vis;
     let local_name = definition.name.last().unwrap().clone();
     definition.name = namespace.joined(local_name);
+    definition.source = source;
     return Ok(definition);
 }
 
@@ -735,6 +717,29 @@ mod test {
     }
 
     #[test]
+    fn generic_function_declaration_retains_template_and_return_type() -> anyhow::Result<()> {
+        let pair =
+            TokenStream::parse(Rule::fn_declaration, "fn identity<T>(value: *const T) -> T")?
+                .next()
+                .unwrap();
+        let declaration = handle_fn_declaration(pair)?.build_dec();
+        let DefinitionKind::FunctionDeclaration(declaration) = declaration.kind else {
+            unreachable!()
+        };
+
+        assert_eq!(declaration.template.restricted[0].name, "T");
+        assert_eq!(
+            declaration.parameters[0].1,
+            TypeID::pointer(TypeID::named(QualifiedName::from("T")))
+        );
+        assert_eq!(
+            declaration.return_ty,
+            Some(TypeID::named(QualifiedName::from("T")))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn test_params() -> anyhow::Result<()> {
         TokenStream::parse(Rule::ident_root, "a: A, b: B, c: B")?;
         TokenStream::parse(Rule::ident_root, "a: A<T>, b: B, c: B<T: S<T>>")?;
@@ -826,7 +831,7 @@ mod test {
         );
         assert_eq!(
             implementation.target,
-            TypeID::pointer(TypeID::template(String::from("T")))
+            TypeID::pointer(TypeID::named(QualifiedName::from("T")))
         );
         assert_eq!(implementation.trait_path, QualifiedName::from("Eq"));
 
@@ -853,6 +858,18 @@ mod test {
     fn test_call_expression() -> anyhow::Result<()> {
         TokenStream::parse(Rule::expression, "printf(\"%d\", i)")?;
 
+        Ok(())
+    }
+
+    #[test]
+    fn parsed_nodes_retain_source_positions() -> anyhow::Result<()> {
+        let expression = TokenStream::parse(Rule::expression, "\n  value")?
+            .next()
+            .unwrap();
+        let expression = handle_expression(expression)?;
+
+        assert_eq!(expression.source.span, 0..8);
+        assert_eq!((expression.source.line, expression.source.column), (1, 1));
         Ok(())
     }
 
@@ -1036,7 +1053,7 @@ mod test {
         let if_then = if_.next().unwrap();
         assert_eq!(if_then.as_rule(), Rule::block_expression);
         let exp = handle_block_expression(if_then)?;
-        if let Statement::Break(None) = exp.statements[1] {
+        if let crate::ast::statements::StatementKind::Break(None) = &exp.statements[1].kind {
             return Ok(());
         }
         anyhow::bail!("break statement not found");

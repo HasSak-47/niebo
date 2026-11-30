@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use super::Expression;
 use crate::ast::statements::Statement;
-use anyhow::{Result, anyhow};
+use anyhow::{anyhow, Result};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
@@ -21,7 +21,10 @@ impl Block {
 
     pub fn into_expression(self) -> Result<Expression> {
         match self.statements.last() {
-            Some(Statement::Expression(_)) => Ok(Expression::block(self)),
+            Some(Statement {
+                kind: crate::ast::statements::StatementKind::Expression(_),
+                ..
+            }) => Ok(Expression::block(self)),
             _ => Err(anyhow!("block does not end with an expression")),
         }
     }

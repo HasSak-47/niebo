@@ -7,7 +7,7 @@ use anyhow::bail;
 use clang::{Clang, Index};
 
 use crate::{
-    ast::{Definition, DefinitionKind, Visibility, function::FunctionBuilder},
+    ast::{function::FunctionBuilder, Definition, DefinitionKind, Visibility},
     general::{
         naming::QualifiedName,
         types::{typeid::TypeID, typeshape::TypeShape},
@@ -280,6 +280,7 @@ impl<'c> CCache<'c> {
                     ))),
                     visibility: Visibility::Public,
                     name: dep.into(),
+                    source: Default::default(),
                 });
             }
             self.map.insert(header.to_string(), entry);

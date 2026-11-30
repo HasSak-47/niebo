@@ -1,11 +1,10 @@
-use super::{Rule, handle_qualified_name, handle_statement, handle_type_expression};
+use super::{handle_qualified_name, handle_statement, handle_type_expression, Rule};
 
 use pest::iterators::Pair;
 use std::str::FromStr;
 
 use crate::{
     ast::expressions::{
-        Expression, ExpressionKind,
         block::Block,
         conditional::{Conditional, ConditionalBuilder},
         init::StructInit,
@@ -13,6 +12,7 @@ use crate::{
         literal::Literal,
         loops::{LoopExpression, WhileLoop},
         operations::{BinaryOperator, UnaryOperator},
+        Expression, ExpressionKind,
     },
     general::{naming::QualifiedNameSegment, types::typeid::TypeID},
 };
@@ -339,6 +339,7 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
         "a non Rule::expression reached handle_expression: {:?}",
         pair.as_rule()
     );
+    let source = crate::ast::SourceInfo::from_pest_span(pair.as_span());
     let mut inner = pair.clone().into_inner();
     let mut e_string = Vec::new();
     while let Some(next) = inner.peek() {
@@ -397,7 +398,7 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
                 s.params.push((ident, exp));
             }
 
-            return Ok(Expression::new(ExpressionKind::StructInit(s)));
+            Expression::new(ExpressionKind::StructInit(s))
         }
         un => unreachable!("\"{}\": {un:?}", pair.as_str()),
     };
@@ -544,5 +545,7 @@ pub fn handle_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expression>
         }
     }
 
-    return out_q.pop().unwrap().to_val();
+    let mut expression = out_q.pop().unwrap().to_val()?;
+    expression.source = source;
+    Ok(expression)
 }

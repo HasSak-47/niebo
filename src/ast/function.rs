@@ -85,6 +85,7 @@ impl FunctionBuilder {
             kind: DefinitionKind::FunctionC(fun_c),
             visibility: Visibility::Public,
             name: self.ident.into(),
+            source: Default::default(),
         };
     }
 
@@ -105,6 +106,7 @@ impl FunctionBuilder {
             kind: DefinitionKind::FunctionDeclaration(f),
             visibility: self.visibility,
             name: self.ident.into(),
+            source: Default::default(),
         };
     }
 
@@ -131,6 +133,7 @@ impl FunctionBuilder {
             kind: DefinitionKind::FunctionDefinition(f),
             visibility: self.visibility,
             name: self.ident.into(),
+            source: Default::default(),
         };
     }
 }

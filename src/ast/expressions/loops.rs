@@ -16,6 +16,8 @@ impl From<LoopExpression> for Expression {
             kind: Box::new(ExpressionKind::Loop(value)),
             ret_ty: None,
             constant: false,
+            source: Default::default(),
+            val_kind: None,
         }
     }
 }

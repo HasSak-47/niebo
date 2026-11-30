@@ -1,5 +1,4 @@
-use std::fmt::Display;
-use std::str::FromStr;
+use std::{fmt::Display, str::FromStr};
 
 use super::Expression;
 
@@ -13,6 +12,7 @@ pub enum IntrinsicKind {
     SubI { prec: usize },
     MulI { prec: usize },
     DivI { prec: usize },
+    ModI { prec: usize },
 
     // ix cmp intrinsics
     EqI { prec: usize },
@@ -31,6 +31,7 @@ pub enum IntrinsicKind {
     SubU { prec: usize },
     MulU { prec: usize },
     DivU { prec: usize },
+    ModU { prec: usize },
 
     // ux cmp intrinsics
     EqU { prec: usize },

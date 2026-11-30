@@ -58,6 +58,7 @@ impl TraitBuilder {
             }),
             visibility: self.visibility,
             name: self.ident.into(),
+            source: Default::default(),
         }
     }
 }

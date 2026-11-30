@@ -18,10 +18,44 @@ use crate::general::{
     },
 };
 use function::*;
+use std::{ops::Range, path::PathBuf};
 
 use expressions::Expression;
 
 use traits::Trait;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourceInfo {
+    pub file: Option<PathBuf>,
+    pub span: Range<usize>,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl SourceInfo {
+    pub fn new<P: Into<PathBuf>>(file: P, span: Range<usize>, line: usize, column: usize) -> Self {
+        Self {
+            file: Some(file.into()),
+            span,
+            line,
+            column,
+        }
+    }
+
+    pub fn generated() -> Self {
+        Self::default()
+    }
+
+    pub fn from_pest_span(span: pest::Span<'_>) -> Self {
+        let (line, column) = span.start_pos().line_col();
+        Self {
+            file: None,
+            span: span.start()..span.end(),
+            line,
+            column,
+        }
+    }
+}
 
 // WARN: bad default!
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -93,6 +127,7 @@ pub struct Definition {
     pub kind: DefinitionKind,
     pub visibility: Visibility,
     pub name: QualifiedName,
+    pub source: SourceInfo,
 }
 
 impl Definition {
@@ -101,6 +136,7 @@ impl Definition {
             kind: DefinitionKind::Module(module),
             name: QualifiedName::from(ident.into()),
             visibility: Visibility::Public,
+            source: SourceInfo::default(),
         };
     }
     pub fn type_def<S: Into<String>>(ident: S, ty: TypeShape, visibility: Visibility) -> Self {
@@ -108,6 +144,7 @@ impl Definition {
             name: QualifiedName::from(ident.into()),
             kind: DefinitionKind::Type(ty),
             visibility,
+            source: SourceInfo::default(),
         };
     }
     pub fn variable<S: Into<String>, T: Into<TypeID>>(
@@ -124,6 +161,7 @@ impl Definition {
             }),
             visibility: Visibility::Public,
             name: QualifiedName::from(ident.into()),
+            source: SourceInfo::default(),
         });
     }
 
@@ -139,6 +177,7 @@ impl Definition {
             kind: DefinitionKind::Variable(Variable { mutable, value, ty }),
             visibility: Visibility::Public,
             name: QualifiedName::from(ident.into()),
+            source: SourceInfo::default(),
         });
     }
 }

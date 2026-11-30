@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use crate::{
     ast::{
         Definition, DefinitionKind,
-        expressions::{Expression, call::Call, operations::UnaryOperator},
+        expressions::{
+            Expression, ValueKind, call::Call, intrinsic::IntrinsicKind, operations::UnaryOperator,
+        },
         module::Module,
         project::Project,
     },
@@ -72,6 +74,15 @@ pub struct TemplateScope {
 }
 
 impl TemplateScope {
+    pub fn contains(&self, ident: &str) -> bool {
+        self.scope.iter().rev().any(|scope| {
+            scope
+                .restricted
+                .iter()
+                .any(|restriction| restriction.name == ident)
+        })
+    }
+
     pub fn get_restriction(&self, ident: &String) -> &Vec<QualifiedName> {
         for scope in self.scope.iter().rev() {
             for res in &scope.restricted {
@@ -162,6 +173,11 @@ impl Validator {
 
     fn resolve_type_id(&self, ty: &mut TypeID) -> anyhow::Result<()> {
         match &mut ty.kind {
+            TypeIDKind::Named(name)
+                if name.len() == 1 && self.templ_scope.contains(&name.get(0).ident) =>
+            {
+                *ty = TypeID::template(name.get(0).ident.clone());
+            }
             TypeIDKind::Named(name) => *name = self.resolve_type_name(name)?,
             TypeIDKind::Array(inner)
             | TypeIDKind::Pointer(inner)
@@ -181,9 +197,7 @@ impl Validator {
             TypeIDKind::Associated(associated) => {
                 *ty = self.resolve_associated_type_id(associated)?;
             }
-            TypeIDKind::Template(_) => {
-                todo!()
-            }
+            TypeIDKind::Template(_) => {}
             _ => {}
         }
         Ok(())
@@ -247,6 +261,13 @@ impl Validator {
                 );
             }
 
+            self.templ_scope.push_scope(trait_.templates.clone());
+            self.resolve_type_id(&mut trait_.target)?;
+            for definition in &mut trait_.definitions {
+                self.process_definition(definition)?;
+            }
+            self.templ_scope.pop_scope();
+
             self.ty_registry.type_register_trait(&trait_);
         }
 
@@ -286,12 +307,41 @@ impl Validator {
 
         return v;
     }
+    fn process_expression_value(&mut self, exp: &mut Expression) -> anyhow::Result<()> {
+        if exp.val_kind.is_some() {
+            return Ok(());
+        }
+        use crate::ast::expressions::ExpressionKind as EK;
+        exp.val_kind = Some(match &mut *exp.kind {
+            EK::Literal(_) => ValueKind::Value,
+            EK::Intrinsic(_) => ValueKind::Value,
+            EK::StructInit(_) => ValueKind::Value,
+            EK::Call(_) => ValueKind::Value,
+            EK::UnaryOperation(_) => ValueKind::Value,
+            EK::BinaryOperation(_) => ValueKind::Value,
+            EK::Block(_) => ValueKind::Value,
+            EK::If(_) => ValueKind::Value,
+            EK::While(_) => ValueKind::Value,
+            EK::Assignment(_, _) => ValueKind::Value,
+            EK::Casting(_, _) => ValueKind::Value,
+
+            td => todo!("{td:?}"),
+        });
+
+        return Ok(());
+    }
 
     fn process_expression(&mut self, exp: &mut Expression) -> anyhow::Result<()> {
+        self.process_expression_ty(exp)?;
+        self.process_expression_value(exp)?;
+
+        return Ok(());
+    }
+
+    fn process_expression_ty(&mut self, exp: &mut Expression) -> anyhow::Result<()> {
         if exp.ret_ty.is_some() {
             return Ok(());
         }
-        // *exp = exp.simple_desugar();
         use crate::ast::expressions::ExpressionKind as EK;
         exp.ret_ty = Some(match &mut *exp.kind {
             EK::Literal(lit) => {
@@ -341,17 +391,21 @@ impl Validator {
             }
 
             EK::Block(block) => {
-                use crate::ast::statements::Statement as ST;
+                use crate::ast::statements::StatementKind as ST;
                 self.scope.push_scope();
                 for stmt in &mut block.statements {
-                    match stmt {
+                    match &mut stmt.kind {
                         ST::Definition(def) => self.process_definition(def)?,
                         ST::Expression(exp) => self.process_expression(exp)?,
                         _ => {}
                     }
                 }
                 self.scope.pop_scope();
-                match block.statements.last_mut() {
+                match block
+                    .statements
+                    .last_mut()
+                    .map(|statement| &mut statement.kind)
+                {
                     Some(ST::Value(Some(val))) => {
                         self.process_expression(val)?;
                         val.ret_ty.clone().unwrap()
@@ -418,12 +472,15 @@ impl Validator {
                     QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
 
                 if ty_data.traits.get(&oper_name).is_none() {
-                    anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
+                    anyhow::bail!(
+                        "{}: {}, {operand_ty} does not implement: {oper_name}",
+                        exp.source.file.clone().unwrap().display(),
+                        exp.source.line,
+                    );
                 }
                 /* quick and dirty patch to generate associated types for trait return types */
                 let trait_ = &ty_data.traits.get(&oper_name).unwrap();
                 let mut ret_ty = *trait_.methods[&operator.get(1).ident].ret_ty.clone();
-                println!("{trait_:?}");
 
                 self.resolve_type_id(&mut ret_ty)?;
                 ret_ty
@@ -441,6 +498,53 @@ impl Validator {
 
                 a.ret_ty.as_ref().unwrap().clone()
             }
+            EK::Intrinsic(intrinsic) => match &mut intrinsic.kind {
+                IntrinsicKind::Copy => {
+                    self.process_expression(intrinsic.parameters.get_mut(0).unwrap())?;
+                    intrinsic.parameters[0].clone().ret_ty.unwrap()
+                }
+                IntrinsicKind::NegI { prec }
+                | IntrinsicKind::AddI { prec }
+                | IntrinsicKind::SubI { prec }
+                | IntrinsicKind::MulI { prec }
+                | IntrinsicKind::DivI { prec }
+                | IntrinsicKind::ModI { prec } => TypeID::int_p(*prec),
+
+                IntrinsicKind::EqI { .. }
+                | IntrinsicKind::NEqI { .. }
+                | IntrinsicKind::LEqI { .. }
+                | IntrinsicKind::GEqI { .. }
+                | IntrinsicKind::LesI { .. }
+                | IntrinsicKind::GreI { .. } => TypeID::bool(),
+
+                IntrinsicKind::NegU { prec }
+                | IntrinsicKind::AddU { prec }
+                | IntrinsicKind::SubU { prec }
+                | IntrinsicKind::MulU { prec }
+                | IntrinsicKind::DivU { prec }
+                | IntrinsicKind::ModU { prec } => TypeID::uint_p(*prec),
+
+                IntrinsicKind::EqU { .. }
+                | IntrinsicKind::NEqU { .. }
+                | IntrinsicKind::LEqU { .. }
+                | IntrinsicKind::GEqU { .. }
+                | IntrinsicKind::LesU { .. }
+                | IntrinsicKind::GreU { .. } => TypeID::bool(),
+
+                IntrinsicKind::NegF { prec }
+                | IntrinsicKind::AddF { prec }
+                | IntrinsicKind::SubF { prec }
+                | IntrinsicKind::MulF { prec }
+                | IntrinsicKind::DivF { prec } => TypeID::float_p(*prec),
+
+                IntrinsicKind::EqF { .. }
+                | IntrinsicKind::NEqF { .. }
+                | IntrinsicKind::LEqF { .. }
+                | IntrinsicKind::GEqF { .. }
+                | IntrinsicKind::LesF { .. }
+                | IntrinsicKind::GreF { .. } => TypeID::bool(),
+                td => todo!("{td:?}"),
+            },
 
             td => todo!("{td:?}"),
         });
@@ -453,34 +557,38 @@ impl Validator {
         let definition_name = def.name.clone();
         match &mut def.kind {
             DK::FunctionDefinition(func) => {
-                for (_, ty) in &mut func.decl.parameters {
-                    self.resolve_type_id(ty)?;
-                }
-                if let Some(return_ty) = &mut func.decl.return_ty {
-                    self.resolve_type_id(return_ty)?;
-                }
-                self.scope.push_scope();
-                let local_scope = self.scope.local.last_mut().unwrap();
-                for (name, ty) in &func.decl.parameters {
-                    local_scope.insert(name.into(), ty.clone());
-                }
-
-                use crate::ast::statements::Statement as ST;
-                for stmt in &mut func.body.statements {
-                    match stmt {
-                        ST::Return(Some(exp)) => self.process_expression(exp)?,
-                        ST::Return(None) => {}
-                        ST::Definition(def) => {
-                            self.process_definition(def)?;
-                        }
-                        ST::Expression(exp) => {
-                            self.process_expression(exp)?;
-                        }
-                        _ => todo!(),
+                self.templ_scope.push_scope(func.decl.template.clone());
+                let result: anyhow::Result<()> = (|| {
+                    for (_, ty) in &mut func.decl.parameters {
+                        self.resolve_type_id(ty)?;
                     }
-                }
+                    if let Some(return_ty) = &mut func.decl.return_ty {
+                        self.resolve_type_id(return_ty)?;
+                    }
+                    self.scope.push_scope();
+                    let result: anyhow::Result<()> = (|| {
+                        let local_scope = self.scope.local.last_mut().unwrap();
+                        for (name, ty) in &func.decl.parameters {
+                            local_scope.insert(name.into(), ty.clone());
+                        }
 
-                self.scope.pop_scope();
+                        use crate::ast::statements::StatementKind as ST;
+                        for stmt in &mut func.body.statements {
+                            match &mut stmt.kind {
+                                ST::Return(Some(exp)) => self.process_expression(exp)?,
+                                ST::Return(None) => {}
+                                ST::Definition(def) => self.process_definition(def)?,
+                                ST::Expression(exp) => self.process_expression(exp)?,
+                                _ => todo!(),
+                            }
+                        }
+                        Ok(())
+                    })();
+                    self.scope.pop_scope();
+                    result
+                })();
+                self.templ_scope.pop_scope();
+                result?;
             }
             DK::Variable(var) => {
                 if let Some(ty) = &mut var.ty {
@@ -571,16 +679,38 @@ impl Validator {
             }
         }
 
-        for (name, project) in &mut project.external_projects {
+        for (_, project) in &mut project.external_projects {
             for def in &mut project.root_module.definitions {
                 self.process_definition(def)?;
             }
         }
-        println!("{project:#?}");
         for def in &mut project.root_module.definitions {
             self.process_definition(def)?;
         }
 
         return Ok(());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::general::types::templates::Restriction;
+
+    #[test]
+    fn resolves_named_types_from_the_active_template_scope() -> anyhow::Result<()> {
+        let mut validator = Validator::new();
+        validator.templ_scope.push_scope(TemplateRes {
+            restricted: vec![Restriction {
+                name: "T".into(),
+                restrictions: vec![],
+            }],
+        });
+        let mut ty = TypeID::pointer(TypeID::named(QualifiedName::from("T")));
+
+        validator.resolve_type_id(&mut ty)?;
+
+        assert_eq!(ty, TypeID::pointer(TypeID::template("T".into())));
+        Ok(())
     }
 }

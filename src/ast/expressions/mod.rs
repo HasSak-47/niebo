@@ -11,16 +11,19 @@ pub mod operations;
 use std::fmt::Display;
 
 use crate::{
-    ast::expressions::{
-        block::Block,
-        call::Call,
-        conditional::Conditional,
-        init::StructInit,
-        intrinsic::{Intrinsic, IntrinsicKind},
-        literal::Literal,
-        loops::{LoopExpression, WhileLoop},
-        member_access::{MemberAccess, MethodCall},
-        operations::{BinaryOperation, BinaryOperator, UnaryOperation, UnaryOperator},
+    ast::{
+        SourceInfo,
+        expressions::{
+            block::Block,
+            call::Call,
+            conditional::Conditional,
+            init::StructInit,
+            intrinsic::{Intrinsic, IntrinsicKind},
+            literal::Literal,
+            loops::{LoopExpression, WhileLoop},
+            member_access::{MemberAccess, MethodCall},
+            operations::{BinaryOperation, BinaryOperator, UnaryOperation, UnaryOperator},
+        },
     },
     general::{
         naming::{QualifiedName, QualifiedNameSegment},
@@ -72,11 +75,26 @@ impl Display for ExpressionKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone)]
+pub enum ValueKind {
+    #[default]
+    Value,
+    Place,
+}
+
+#[derive(Debug, Clone)]
 pub struct Expression {
     pub kind: Box<ExpressionKind>,
     pub ret_ty: Option<TypeID>,
     pub constant: bool,
+    pub source: SourceInfo,
+    pub val_kind: Option<ValueKind>,
+}
+
+impl PartialEq for Expression {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.ret_ty == other.ret_ty && self.constant == other.constant
+    }
 }
 
 impl Display for Expression {
@@ -91,6 +109,8 @@ impl Expression {
             kind: Box::new(ExpressionKind::Assignment(var, value)),
             ret_ty: None,
             constant: false,
+            source: Default::default(),
+            val_kind: None,
         };
     }
 
@@ -109,6 +129,8 @@ impl Expression {
             })),
             constant: true,
             ret_ty: None,
+            source: Default::default(),
+            val_kind: None,
         };
     }
 
@@ -122,6 +144,8 @@ impl Expression {
             })),
             constant: true,
             ret_ty: None,
+            source: Default::default(),
+            val_kind: Some(ValueKind::Place),
         };
     }
 
@@ -130,6 +154,8 @@ impl Expression {
             kind: Box::new(ExpressionKind::Literal(l)),
             ret_ty: None,
             constant: true,
+            source: Default::default(),
+            val_kind: None,
         };
     }
     pub fn new(kind: ExpressionKind) -> Self {
@@ -137,7 +163,14 @@ impl Expression {
             ret_ty: None,
             kind: Box::new(kind),
             constant: false,
+            source: Default::default(),
+            val_kind: None,
         }
+    }
+
+    pub fn with_source(mut self, source: crate::ast::SourceInfo) -> Self {
+        self.source = source;
+        self
     }
 
     pub fn block(block: Block) -> Self {
@@ -164,7 +197,9 @@ impl Expression {
 
     pub fn identifier<P: Into<QualifiedName>>(path: P) -> Self {
         let path = path.into();
-        Self::new(ExpressionKind::Identifier(path))
+        let mut s = Self::new(ExpressionKind::Identifier(path));
+        s.val_kind = Some(ValueKind::Place);
+        return s;
     }
 
     pub fn intrinsic(kind: IntrinsicKind, parameters: Vec<Expression>) -> Self {
