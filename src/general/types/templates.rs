@@ -3,7 +3,7 @@ use crate::general::{naming::QualifiedName, types::typeid::TypeID};
 /**
 A pair of Foo: Bar + Baz + ...
 */
-#[derive(Debug, Default, PartialEq, Clone)]
+#[derive(Debug, Default, PartialEq, Clone, Eq, Hash)]
 pub struct Restriction {
     pub name: String,
     pub restrictions: Vec<QualifiedName>,
@@ -15,7 +15,7 @@ A set of
     Foo2: Bar2 + Baz2 + ...
     ...
 */
-#[derive(Debug, Default, PartialEq, Clone)]
+#[derive(Debug, Default, PartialEq, Clone, Eq, Hash)]
 pub struct TemplateRes {
     pub restricted: Vec<Restriction>,
 }

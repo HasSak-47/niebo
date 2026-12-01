@@ -107,6 +107,7 @@ pub struct Validator {
     scope: Scope,
     current_namespace: QualifiedName,
     current_imports: Vec<QualifiedName>,
+    self_: Option<TypeID>,
 }
 
 impl Validator {
@@ -160,12 +161,27 @@ impl Validator {
     }
 
     fn resolve_associated_type_id(&self, ty: &AssociatedTypeID) -> anyhow::Result<TypeID> {
+        println!("{self:#?}");
+        let owner = if *ty.owner == TypeID::self_() {
+            self.self_.clone().unwrap()
+        } else {
+            ty.owner.as_ref().clone()
+        };
         match &ty.trait_name {
             Some(trait_name) => {
-                let data = self.ty_registry.type_data(ty.owner.as_ref());
-                Ok(data.traits[trait_name].types[&ty.member.ident].clone())
+                let data = self.ty_registry.type_data(&owner);
+                Ok(data
+                    .trait_data(trait_name)
+                    .unwrap_or_else(|| {
+                        panic!("ambiguous or missing trait implementation: {trait_name}")
+                    })
+                    .types[&ty.member.ident]
+                    .clone())
             }
-            None => todo!(),
+            None => {
+                println!("{self:?}");
+                todo!()
+            }
         }
     }
 
@@ -176,7 +192,26 @@ impl Validator {
             {
                 *ty = TypeID::template(name.get(0).ident.clone());
             }
-            TypeIDKind::Named(name) => *name = self.resolve_type_name(name)?,
+            TypeIDKind::Named(name) => {
+                for segment in &mut name.v {
+                    for argument in &mut segment.template_spec {
+                        self.resolve_type_id(argument)?;
+                    }
+                }
+
+                let mut declaration_name = name.clone();
+                for segment in &mut declaration_name.v {
+                    segment.template_spec.clear();
+                }
+                let mut resolved = self.resolve_type_name(&declaration_name)?;
+
+                // Imported names may add namespace segments. Type arguments belong
+                // to the type segment, which is the final segment in both paths.
+                if let (Some(source), Some(target)) = (name.last(), resolved.v.last_mut()) {
+                    target.template_spec = source.template_spec.clone();
+                }
+                *name = resolved;
+            }
             TypeIDKind::Array(inner)
             | TypeIDKind::Pointer(inner)
             | TypeIDKind::MutablePointer(inner)
@@ -193,12 +228,51 @@ impl Validator {
                 }
             }
             TypeIDKind::Associated(associated) => {
+                self.resolve_type_id(&mut associated.owner)?;
+                for argument in &mut associated.member.template_spec {
+                    self.resolve_type_id(argument)?;
+                }
                 *ty = self.resolve_associated_type_id(associated)?;
             }
             TypeIDKind::Template(_) => {}
             _ => {}
         }
         Ok(())
+    }
+
+    fn resolve_trait_declaration(
+        &mut self,
+        trait_: &mut crate::ast::traits::Trait,
+    ) -> anyhow::Result<()> {
+        self.templ_scope.push_scope(trait_.template.clone());
+        for restriction in &mut trait_.template.restricted {
+            for required_trait in &mut restriction.restrictions {
+                for segment in &mut required_trait.v {
+                    for argument in &mut segment.template_spec {
+                        self.resolve_type_id(argument)?;
+                    }
+                }
+            }
+        }
+
+        for function in trait_.functions.values_mut() {
+            self.templ_scope.push_scope(function.template.clone());
+            for (_, ty) in &mut function.parameters {
+                self.resolve_type_id(ty)?;
+            }
+            if let Some(return_ty) = &mut function.return_ty {
+                self.resolve_type_id(return_ty)?;
+            }
+            self.templ_scope.pop_scope();
+        }
+
+        for associated in trait_.associated_types.values_mut() {
+            if let Some(default) = &mut associated.default {
+                self.resolve_type_id(default)?;
+            }
+        }
+        self.templ_scope.pop_scope();
+        return Ok(());
     }
 
     fn resolve_imported_name(path: &QualifiedName, module: &Module) -> QualifiedName {
@@ -215,7 +289,13 @@ impl Validator {
                     && import.path.last().map(|part| &part.ident)
                         == path.last().map(|part| &part.ident)
             })
-            .map(|import| import.path.clone())
+            .map(|import| {
+                let mut resolved = import.path.clone();
+                if let (Some(source), Some(target)) = (path.last(), resolved.v.last_mut()) {
+                    target.template_spec = source.template_spec.clone();
+                }
+                resolved
+            })
             .unwrap_or_else(|| path.clone())
     }
 
@@ -227,6 +307,7 @@ impl Validator {
             match &mut definition.kind {
                 DefinitionKind::Module(child) => self.register_module(child)?,
                 DefinitionKind::Trait(trait_) => {
+                    self.resolve_trait_declaration(trait_)?;
                     self.ty_registry
                         .traits
                         .insert(definition.name.clone(), trait_.clone());
@@ -250,9 +331,14 @@ impl Validator {
             );
         }
 
+        // register trait implementation
         for trait_ in &mut module.trait_impls {
             trait_.trait_path = map[&trait_.trait_path].clone();
-            if !self.ty_registry.traits.contains_key(&trait_.trait_path) {
+            if !self
+                .ty_registry
+                .traits
+                .contains_key(&trait_declaration_name(&trait_.trait_path))
+            {
                 anyhow::bail!(
                     "implementation refers to unknown trait: {}",
                     trait_.trait_path
@@ -261,12 +347,19 @@ impl Validator {
 
             self.templ_scope.push_scope(trait_.templates.clone());
             self.resolve_type_id(&mut trait_.target)?;
+            self.self_ = Some(trait_.target.clone());
+            for segment in &mut trait_.trait_path.v {
+                for argument in &mut segment.template_spec {
+                    self.resolve_type_id(argument)?;
+                }
+            }
             for definition in &mut trait_.definitions {
                 self.process_definition(definition)?;
             }
             self.templ_scope.pop_scope();
+            self.self_ = None;
 
-            self.ty_registry.type_register_trait(&trait_);
+            self.ty_registry.type_trait_impl(&trait_);
         }
 
         // TODO: resolve associated types and separate them from the QualifiedName
@@ -440,13 +533,13 @@ impl Validator {
                 let oper_name =
                     QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
 
-                if ty_data.traits.get(&oper_name).is_none() {
+                if ty_data.trait_data(&oper_name).is_none() {
                     anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
                 }
 
                 /* quick and dirty patch to generate associated types for trait return types
                  */
-                let mut ret_ty = (*ty_data.traits.get(&oper_name).unwrap().methods
+                let mut ret_ty = (*ty_data.trait_data(&oper_name).unwrap().methods
                     [&operator.get(1).ident]
                     .ret_ty)
                     .clone();
@@ -472,10 +565,23 @@ impl Validator {
                 let ty_data = &self.ty_registry.type_data(&operand_ty);
                 let operator = oper.operator.into_operation_call();
                 // shitty mapping from operator to the trait lmao
-                let oper_name =
+                let mut oper_name =
                     QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
+                if self
+                    .ty_registry
+                    .traits
+                    .get(&oper_name)
+                    .is_some_and(|trait_| !trait_.template.is_empty())
+                {
+                    oper_name
+                        .v
+                        .last_mut()
+                        .unwrap()
+                        .template_spec
+                        .push(oper.operands[1].ret_ty.clone().unwrap());
+                }
 
-                if ty_data.traits.get(&oper_name).is_none() {
+                if ty_data.trait_data(&oper_name).is_none() {
                     anyhow::bail!(
                         "{}: {}, {operand_ty} does not implement: {oper_name}",
                         exp.source.file.clone().unwrap().display(),
@@ -483,7 +589,7 @@ impl Validator {
                     );
                 }
                 /* quick and dirty patch to generate associated types for trait return types */
-                let trait_ = &ty_data.traits.get(&oper_name).unwrap();
+                let trait_ = ty_data.trait_data(&oper_name).unwrap();
                 let mut ret_ty = *trait_.methods[&operator.get(1).ident].ret_ty.clone();
 
                 self.resolve_type_id(&mut ret_ty)?;
@@ -581,8 +687,7 @@ impl Validator {
                     .types
                     .get(&call.self_)
                     .unwrap()
-                    .traits
-                    .get(&call.trait_name)
+                    .trait_data(&call.trait_name)
                     .unwrap()
                     .methods
                     .get(&call.method)
@@ -741,7 +846,14 @@ impl Validator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::general::types::templates::Restriction;
+    use crate::{
+        ast::{
+            Visibility,
+            function::FunctionDeclaration,
+            traits::{AssociatedTypeDeclaration, Trait},
+        },
+        general::types::templates::Restriction,
+    };
 
     #[test]
     fn resolves_named_types_from_the_active_template_scope() -> anyhow::Result<()> {
@@ -758,5 +870,113 @@ mod tests {
 
         assert_eq!(ty, TypeID::pointer(TypeID::template("T".into())));
         Ok(())
+    }
+
+    #[test]
+    fn resolves_template_parameters_nested_in_named_types() -> anyhow::Result<()> {
+        let mut validator = Validator::new();
+        validator.templ_scope.push_scope(TemplateRes {
+            restricted: vec![Restriction {
+                name: "T".into(),
+                restrictions: vec![],
+            }],
+        });
+        let mut container = QualifiedName::from("Container");
+        container.v[0]
+            .template_spec
+            .push(TypeID::named(QualifiedName::from("T")));
+        validator.ty_registry.register_type(
+            TypeID::named(QualifiedName::from("Container")),
+            TypeShape::template(Vec::new()),
+        );
+        let mut ty = TypeID::named(container);
+
+        validator.resolve_type_id(&mut ty)?;
+
+        let TypeIDKind::Named(resolved) = ty.kind else {
+            unreachable!()
+        };
+        assert_eq!(
+            resolved.last().unwrap().template_spec,
+            vec![TypeID::template("T".into())]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn register_module_resolves_trait_template_types_before_registration() -> anyhow::Result<()> {
+        let template = TemplateRes {
+            restricted: vec![Restriction {
+                name: "T".into(),
+                restrictions: vec![],
+            }],
+        };
+        let named_t = TypeID::named(QualifiedName::from("T"));
+        let trait_definition = Trait {
+            functions: HashMap::from([(
+                "convert".into(),
+                FunctionDeclaration {
+                    constant: false,
+                    varidic: false,
+                    return_ty: Some(named_t.clone()),
+                    parameters: vec![("value".into(), named_t.clone())],
+                    template: TemplateRes::default(),
+                },
+            )]),
+            associated_types: HashMap::from([(
+                "Output".into(),
+                AssociatedTypeDeclaration {
+                    default: Some(named_t),
+                },
+            )]),
+            template,
+        };
+        let mut module = Module::new();
+        module.definitions.push(Definition {
+            kind: DefinitionKind::Trait(trait_definition),
+            visibility: Visibility::Public,
+            name: QualifiedName::from("Convert"),
+            source: Default::default(),
+        });
+        let mut validator = Validator::new();
+
+        validator.register_module(&mut module)?;
+
+        let registered = &validator.ty_registry.traits[&QualifiedName::from("Convert")];
+        assert_eq!(
+            registered.functions["convert"].parameters[0].1,
+            TypeID::template("T".into())
+        );
+        assert_eq!(
+            registered.functions["convert"].return_ty,
+            Some(TypeID::template("T".into()))
+        );
+        assert_eq!(
+            registered.associated_types["Output"].default,
+            Some(TypeID::template("T".into()))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resolving_an_imported_trait_preserves_its_type_arguments() {
+        let mut module = Module::new();
+        module.add_import(QualifiedName::from("core::traits::Add"));
+
+        let mut add = QualifiedName::from("Add");
+        add.v[0].template_spec.push(TypeID::int_p(32));
+
+        let resolved = Validator::resolve_imported_name(&add, &module);
+
+        assert_eq!(resolved.v.len(), 3);
+        assert_eq!(resolved.last().unwrap().ident, "Add");
+        assert_eq!(
+            resolved.last().unwrap().template_spec,
+            vec![TypeID::int_p(32)]
+        );
+        assert_eq!(
+            trait_declaration_name(&resolved),
+            QualifiedName::from("core::traits::Add")
+        );
     }
 }

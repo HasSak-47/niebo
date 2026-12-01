@@ -73,6 +73,7 @@ impl std::fmt::Display for TypeIDKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Primitive(PrimitiveTypeID::Int(prec)) => write!(f, "i{prec:?}")?,
+            Self::Primitive(PrimitiveTypeID::Uint(prec)) => write!(f, "u{prec:?}")?,
             Self::MutablePointer(ty) => write!(f, "*mut {}", ty.kind)?,
             Self::Associated(ty) => write!(f, "{}::{}", ty.owner, ty.member)?,
             // too fucking lazyyy
