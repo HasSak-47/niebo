@@ -324,6 +324,7 @@ impl Validator {
             EK::While(_) => ValueKind::Value,
             EK::Assignment(_, _) => ValueKind::Value,
             EK::Casting(_, _) => ValueKind::Value,
+            EK::TraitCall(_) => ValueKind::Value,
 
             td => todo!("{td:?}"),
         });
@@ -569,6 +570,26 @@ impl Validator {
                 self.process_expression(&mut while_.then)?;
 
                 while_.condition.ret_ty.clone().unwrap()
+            }
+            EK::TraitCall(call) => {
+                for exp in &mut call.params {
+                    self.process_expression(exp)?;
+                }
+                self.ty_registry.determine_type_of_trait_call(call);
+                let ret_ty = *self
+                    .ty_registry
+                    .types
+                    .get(&call.self_)
+                    .unwrap()
+                    .traits
+                    .get(&call.trait_name)
+                    .unwrap()
+                    .methods
+                    .get(&call.method)
+                    .unwrap()
+                    .ret_ty
+                    .clone();
+                ret_ty
             }
 
             td => todo!("{td:?}"),

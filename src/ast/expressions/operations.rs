@@ -174,7 +174,12 @@ impl UnaryOperation {
     pub fn simple_desugar(&self) -> Expression {
         let mut path = self.operator.into_operation_call();
         let method = path.v.pop().unwrap();
-        Expression::trait_call(TypeID::self_(), path, method, vec![self.operand.clone()])
+        Expression::trait_call(
+            TypeID::self_(),
+            path,
+            method.ident,
+            vec![self.operand.clone()],
+        )
     }
 }
 
@@ -192,7 +197,7 @@ impl BinaryOperation {
         Expression::trait_call(
             TypeID::self_(),
             path,
-            method,
+            method.ident,
             vec![self.operands[0].clone(), self.operands[1].clone()],
         )
     }

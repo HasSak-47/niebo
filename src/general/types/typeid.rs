@@ -25,8 +25,8 @@ pub struct UnionTypeID {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Params {
-    name: Option<String>,
-    ty: TypeID,
+    pub name: Option<String>,
+    pub ty: TypeID,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -415,6 +415,79 @@ impl TypeID {
                 data.members
                     .iter()
                     .map(|(name, ty)| (name.clone(), ty.substitute_templates(substitutions)))
+                    .collect(),
+            ),
+            _ => self.clone(),
+        }
+    }
+
+    pub fn substitute_self(&self, concrete: &TypeID) -> TypeID {
+        let substitute_name = |name: &QualifiedName| QualifiedName {
+            v: name
+                .v
+                .iter()
+                .map(|segment| QualifiedNameSegment {
+                    ident: segment.ident.clone(),
+                    template_spec: segment
+                        .template_spec
+                        .iter()
+                        .map(|ty| ty.substitute_self(concrete))
+                        .collect(),
+                })
+                .collect(),
+        };
+
+        match &self.kind {
+            TypeIDKind::SelfT => concrete.clone(),
+            TypeIDKind::Array(inner) => TypeID::array(inner.substitute_self(concrete)),
+            TypeIDKind::Pointer(inner) => TypeID::pointer(inner.substitute_self(concrete)),
+            TypeIDKind::MutablePointer(inner) => {
+                TypeID::mutable_pointer(inner.substitute_self(concrete))
+            }
+            TypeIDKind::Reference(inner) => TypeID::reference(inner.substitute_self(concrete)),
+            TypeIDKind::MutableReference(inner) => {
+                TypeID::mutable_reference(inner.substitute_self(concrete))
+            }
+            TypeIDKind::Function(function) => TypeID {
+                kind: TypeIDKind::Function(FunctionType {
+                    params: function
+                        .params
+                        .iter()
+                        .map(|param| Params {
+                            name: param.name.clone(),
+                            ty: param.ty.substitute_self(concrete),
+                        })
+                        .collect(),
+                    ret_ty: Box::new(function.ret_ty.substitute_self(concrete)),
+                    varidic: function.varidic,
+                }),
+            },
+            TypeIDKind::Named(name) => TypeID::named(substitute_name(name)),
+            TypeIDKind::Associated(associated) => TypeID {
+                kind: TypeIDKind::Associated(AssociatedTypeID {
+                    owner: Box::new(associated.owner.substitute_self(concrete)),
+                    member: QualifiedNameSegment {
+                        ident: associated.member.ident.clone(),
+                        template_spec: associated
+                            .member
+                            .template_spec
+                            .iter()
+                            .map(|ty| ty.substitute_self(concrete))
+                            .collect(),
+                    },
+                    trait_name: associated.trait_name.as_ref().map(substitute_name),
+                }),
+            },
+            TypeIDKind::Struct(data) => TypeID::struct_t(
+                data.members
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ty.substitute_self(concrete)))
+                    .collect(),
+            ),
+            TypeIDKind::Union(data) => TypeID::union(
+                data.members
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ty.substitute_self(concrete)))
                     .collect(),
             ),
             _ => self.clone(),

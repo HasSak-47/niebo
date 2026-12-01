@@ -37,7 +37,7 @@ use crate::{
 pub struct TraitCall {
     pub self_: TypeID,
     pub trait_name: QualifiedName,
-    pub method: QualifiedNameSegment,
+    pub method: String,
     pub params: Vec<Expression>,
 }
 
@@ -256,7 +256,7 @@ impl Expression {
     pub fn trait_call(
         self_: TypeID,
         trait_name: QualifiedName,
-        method: QualifiedNameSegment,
+        method: String,
         params: Vec<Expression>,
     ) -> Self {
         Self::new(ExpressionKind::TraitCall(TraitCall {

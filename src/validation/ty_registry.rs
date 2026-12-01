@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    ast::{DefinitionKind, TraitImplementation, traits::Trait},
+    ast::{DefinitionKind, TraitImplementation, expressions::TraitCall, traits::Trait},
     general::{
         naming::QualifiedName,
         types::{
             templates::TemplateRes,
-            typeid::{FunctionType, TypeID},
+            typeid::{FunctionType, TypeID, TypeIDKind},
             typeshape::{TypeKind, TypeShape},
         },
     },
@@ -113,6 +113,54 @@ impl TypeRegistry {
                     },
                 );
         }
+    }
+
+    pub fn determine_type_of_trait_call(&self, call: &mut TraitCall) {
+        if call.self_ != TypeID::self_() {
+            return;
+        }
+        println!("call: {}::{}", call.trait_name, call.method);
+        for param in &call.params {
+            println!("{}", param.ret_ty.clone().unwrap());
+        }
+
+        for (ty, data) in &self.types {
+            let impl_data = if let Some(t) = data.traits.get(&call.trait_name) {
+                t
+            } else {
+                continue;
+            };
+            let trait_ = self.traits.get(&call.trait_name).unwrap();
+            let trait_method = match trait_.functions[&call.method]
+                .into_type()
+                .substitute_self(&ty)
+                .kind
+            {
+                TypeIDKind::Function(func) => func,
+                _ => unreachable!(),
+            };
+            let impl_method = impl_data.methods[&call.method].clone();
+            if impl_method.params != trait_method.params {
+                println!("{:?}", impl_method.params);
+                println!("{:?}", trait_method.params);
+                println!("");
+                continue;
+            }
+            let mut found = true;
+            for (param, exp) in impl_method.params.iter().zip(&call.params) {
+                if param.ty != *exp.ret_ty.as_ref().unwrap() {
+                    found = false;
+                    break;
+                }
+            }
+
+            if !found {
+                continue;
+            }
+            call.self_ = ty.clone();
+            return;
+        }
+        panic!("could not find type of trait call: {call:?}");
     }
 
     pub fn type_data(&self, id: &TypeID) -> TypeData {

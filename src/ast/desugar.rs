@@ -192,7 +192,7 @@ mod tests {
             panic!()
         };
         assert_eq!(call.trait_name.to_string(), "core::traits::Add");
-        assert_eq!(call.method.ident, "add");
+        assert_eq!(call.method, "add");
         assert!(matches!(
             &*call.params[1].kind,
             ExpressionKind::TraitCall(_)
