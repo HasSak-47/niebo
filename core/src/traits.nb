@@ -32,28 +32,28 @@ pub inter Mod<T>{
     fn mod(self: Self, other: T) -> Self::Output;
 }
 
-pub inter Eq {
-    fn eq(self: Self, other: Self) -> bool;
+pub inter Eq <T>{
+    fn eq(self: Self, other: T) -> bool;
 }
 
-pub inter NEq {
-    fn neq(self: Self, other: Self) -> bool;
+pub inter NEq <T>{
+    fn neq(self: Self, other: T) -> bool;
 }
 
-pub inter LEq {
-    fn leq(self: Self, other: Self) -> bool;
+pub inter LEq <T>{
+    fn leq(self: Self, other: T) -> bool;
 }
 
-pub inter GEq {
-    fn geq(self: Self, other: Self) -> bool;
+pub inter GEq <T>{
+    fn geq(self: Self, other: T) -> bool;
 }
 
-pub inter Les {
-    fn les(self: Self, other: Self) -> bool;
+pub inter Les <T>{
+    fn les(self: Self, other: T) -> bool;
 }
 
-pub inter Gre {
-    fn gre(self: Self, other: Self) -> bool;
+pub inter Gre <T>{
+    fn gre(self: Self, other: T) -> bool;
 }
 
 pub inter Index<T>{

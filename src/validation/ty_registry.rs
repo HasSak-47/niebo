@@ -163,7 +163,7 @@ impl TypeRegistry {
                 .entry(trait_.target.clone())
                 .or_default()
                 .insert(
-                    trait_.trait_path.clone(),
+                    trait_declaration_name(&trait_.trait_path),
                     GenericTrait {
                         res: trait_.templates.clone(),
                         trait_data,
@@ -176,6 +176,53 @@ impl TypeRegistry {
         if call.self_ != TypeID::self_() {
             return;
         }
+        println!("self: {}", call.self_);
+        if !self.determine_type_of_trait_non_template_call(call) {
+            if !self.determine_type_of_trait_template_call(call) {
+                panic!("fuck");
+            }
+        }
+    }
+
+    fn determine_type_of_trait_template_call(&self, call: &mut TraitCall) -> bool {
+        if call.self_ != TypeID::self_() {
+            return true;
+        }
+        let dec_name = trait_declaration_name(&call.trait_name);
+        println!("searching for: {dec_name}");
+        let candidates = self
+            .generic_impl
+            .iter()
+            .filter(|(_, traits)| traits.contains_key(&dec_name))
+            .map(|(a, b)| (a, &b[&call.trait_name]));
+
+        'candidate_search: for (id, t_impl) in candidates {
+            let method = &t_impl.trait_data.methods[&call.method];
+            let mut substitutions = HashMap::new();
+            for (call_param, impl_param) in call.params.iter().zip(&method.params) {
+                let cparam = call_param.ret_ty.as_ref().unwrap();
+                let iparam = &impl_param.ty;
+
+                if !TypeID::match_type_pattern(iparam, cparam, &mut substitutions) {
+                    println!("failed subsitution failed:");
+                    println!("ID: {id}");
+                    println!("A: {iparam}");
+                    println!("B: {cparam}");
+                    println!("SUBSTITUTIONS: {substitutions:?}");
+                    println!("METHOD: {method:?}");
+                    println!("");
+                    continue 'candidate_search;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    fn determine_type_of_trait_non_template_call(&self, call: &mut TraitCall) -> bool {
+        if call.self_ != TypeID::self_() {
+            return true;
+        }
         println!("{}", call.trait_name);
         for (ty, data) in &self.types {
             let declaration_name = trait_declaration_name(&call.trait_name);
@@ -184,14 +231,11 @@ impl TypeRegistry {
                 .traits
                 .iter()
                 .filter(|(name, _)| trait_declaration_name(name) == declaration_name);
-            println!("\t{ty}");
             for (specialization, implementations) in candidates {
+                let spec = trait_specialization_substitutions(trait_, specialization);
                 let trait_method = match trait_.functions[&call.method]
                     .into_type()
-                    .substitute_templates(&trait_specialization_substitutions(
-                        trait_,
-                        specialization,
-                    ))
+                    .substitute_templates(&spec)
                     .substitute_self(&ty)
                     .kind
                 {
@@ -208,16 +252,26 @@ impl TypeRegistry {
                     };
                     if impl_method.params != trait_method.params {
                         println!(
-                            "\t\tdiscarded: trait method params impl method params do not match"
+                            "\t\tdiscarded: trait method params & impl method params do not match"
                         );
                         println!("\t\t\timpl: {:?}", impl_method.params);
                         println!("\t\t\ttrait: {:?}", trait_method.params);
+
+                        println!("\t\t\timpl: {:?}", impl_method.ret_ty);
+                        println!("\t\t\ttrait: {:?}", trait_method.ret_ty);
                         continue;
                     }
                     let mut found = true;
                     for (param, exp) in impl_method.params.iter().zip(&call.params) {
-                        if param.ty != *exp.ret_ty.as_ref().unwrap() {
+                        let ret_ty = exp.ret_ty.as_ref().unwrap();
+                        if param.ty != *ret_ty {
                             found = false;
+                            println!(
+                                "\t\tdiscarded: impl method params & call method params do not match"
+                            );
+                            println!("\t\t\timpl: {}", param.ty);
+                            println!("\t\t\tcall: {}", ret_ty);
+
                             break;
                         }
                     }
@@ -227,12 +281,11 @@ impl TypeRegistry {
                     }
                     call.self_ = ty.clone();
                     call.trait_name = specialization.clone();
-                    return;
+                    return true;
                 }
             }
         }
-        println!("{:?}", self.traits[&call.trait_name]);
-        panic!("could not find type of trait call: {call:?}");
+        return false;
     }
 
     pub fn type_data(&self, id: &TypeID) -> TypeData {
@@ -240,7 +293,7 @@ impl TypeRegistry {
 
         for (pattern, implementations) in &self.generic_impl {
             let mut substitutions = HashMap::new();
-            if !match_type_pattern(pattern, id, &mut substitutions) {
+            if !TypeID::match_type_pattern(pattern, id, &mut substitutions) {
                 continue;
             }
 
@@ -315,7 +368,7 @@ impl TypeRegistry {
 
         let implemented = self.generic_impl.iter().any(|(pattern, implementations)| {
             let mut substitutions = HashMap::new();
-            if !match_type_pattern(pattern, id, &mut substitutions) {
+            if !TypeID::match_type_pattern(pattern, id, &mut substitutions) {
                 return false;
             }
             implementations
@@ -341,7 +394,7 @@ fn match_trait_pattern(
     concrete: &QualifiedName,
     substitutions: &mut HashMap<String, TypeID>,
 ) -> bool {
-    match_type_pattern(
+    TypeID::match_type_pattern(
         &TypeID::named(pattern.clone()),
         &TypeID::named(concrete.clone()),
         substitutions,
@@ -402,44 +455,6 @@ fn substitute_trait_data(data: &TraitData, substitutions: &HashMap<String, TypeI
             .iter()
             .map(|(name, ty)| (name.clone(), ty.substitute_templates(substitutions)))
             .collect(),
-    }
-}
-
-fn match_type_pattern(
-    pattern: &TypeID,
-    concrete: &TypeID,
-    substitutions: &mut HashMap<String, TypeID>,
-) -> bool {
-    use crate::general::types::typeid::TypeIDKind;
-
-    match (&pattern.kind, &concrete.kind) {
-        (TypeIDKind::Template(template), _) => match substitutions.get(&template.name) {
-            Some(previous) => previous == concrete,
-            None => {
-                substitutions.insert(template.name.clone(), concrete.clone());
-                true
-            }
-        },
-        (TypeIDKind::Array(a), TypeIDKind::Array(b))
-        | (TypeIDKind::Pointer(a), TypeIDKind::Pointer(b))
-        | (TypeIDKind::MutablePointer(a), TypeIDKind::MutablePointer(b))
-        | (TypeIDKind::Reference(a), TypeIDKind::Reference(b))
-        | (TypeIDKind::MutableReference(a), TypeIDKind::MutableReference(b)) => {
-            match_type_pattern(a, b, substitutions)
-        }
-        (TypeIDKind::Named(a), TypeIDKind::Named(b)) => {
-            a.v.len() == b.v.len()
-                && a.v.iter().zip(&b.v).all(|(a, b)| {
-                    a.ident == b.ident
-                        && a.template_spec.len() == b.template_spec.len()
-                        && a.template_spec.iter().zip(&b.template_spec).all(
-                            |(pattern, concrete)| {
-                                match_type_pattern(pattern, concrete, substitutions)
-                            },
-                        )
-                })
-        }
-        _ => pattern == concrete,
     }
 }
 

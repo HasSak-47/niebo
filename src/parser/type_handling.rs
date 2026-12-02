@@ -22,6 +22,7 @@ fn handle_primitive_type<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TypeID> {
             "bool" => TypeID::bool(),
             "isize" => TypeID::isize_(),
             "usize" => TypeID::usize_(),
+            "void" => TypeID::void(),
             un => unreachable!("{un:?}"),
         });
     };

@@ -72,8 +72,10 @@ pub enum TypeIDKind {
 impl std::fmt::Display for TypeIDKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Template(TemplateID { name }) => write!(f, "{name}")?,
             Self::Primitive(PrimitiveTypeID::Int(prec)) => write!(f, "i{prec:?}")?,
             Self::Primitive(PrimitiveTypeID::Uint(prec)) => write!(f, "u{prec:?}")?,
+            Self::Pointer(ty) => write!(f, "*const {}", ty.kind)?,
             Self::MutablePointer(ty) => write!(f, "*mut {}", ty.kind)?,
             Self::Associated(ty) => write!(f, "{}::{}", ty.owner, ty.member)?,
             // too fucking lazyyy
@@ -498,6 +500,49 @@ impl TypeID {
     pub fn template(name: String) -> TypeID {
         TypeID {
             kind: TypeIDKind::Template(TemplateID { name }),
+        }
+    }
+
+    /**
+     * matches if the pattern of two types is the same
+     * eg: *mut T has the same shape as *mut i32
+     */
+
+    pub fn match_type_pattern(
+        pattern: &TypeID,
+        concrete: &TypeID,
+        substitutions: &mut HashMap<String, TypeID>,
+    ) -> bool {
+        use crate::general::types::typeid::TypeIDKind;
+
+        match (&pattern.kind, &concrete.kind) {
+            (TypeIDKind::Template(template), _) => match substitutions.get(&template.name) {
+                Some(previous) => previous == concrete,
+                None => {
+                    substitutions.insert(template.name.clone(), concrete.clone());
+                    true
+                }
+            },
+            (TypeIDKind::Array(a), TypeIDKind::Array(b))
+            | (TypeIDKind::Pointer(a), TypeIDKind::Pointer(b))
+            | (TypeIDKind::MutablePointer(a), TypeIDKind::MutablePointer(b))
+            | (TypeIDKind::Reference(a), TypeIDKind::Reference(b))
+            | (TypeIDKind::MutableReference(a), TypeIDKind::MutableReference(b)) => {
+                Self::match_type_pattern(a, b, substitutions)
+            }
+            (TypeIDKind::Named(a), TypeIDKind::Named(b)) => {
+                a.v.len() == b.v.len()
+                    && a.v.iter().zip(&b.v).all(|(a, b)| {
+                        a.ident == b.ident
+                            && a.template_spec.len() == b.template_spec.len()
+                            && a.template_spec.iter().zip(&b.template_spec).all(
+                                |(pattern, concrete)| {
+                                    Self::match_type_pattern(pattern, concrete, substitutions)
+                                },
+                            )
+                    })
+            }
+            _ => pattern == concrete,
         }
     }
 }

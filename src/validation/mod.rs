@@ -161,8 +161,14 @@ impl Validator {
     }
 
     fn resolve_associated_type_id(&self, ty: &AssociatedTypeID) -> anyhow::Result<TypeID> {
-        println!("{self:#?}");
-        let owner = if *ty.owner == TypeID::self_() {
+        if *ty.owner == TypeID::self_() && self.self_.is_none() {
+            return Ok(TypeID::associated(
+                ty.owner.as_ref().clone(),
+                ty.member.clone(),
+                ty.trait_name.clone(),
+            ));
+        }
+        let owner = if *ty.owner == TypeID::self_() && self.self_.is_some() {
             self.self_.clone().unwrap()
         } else {
             ty.owner.as_ref().clone()
@@ -178,8 +184,9 @@ impl Validator {
                     .types[&ty.member.ident]
                     .clone())
             }
+            // should this be even reachable
+            // who knows fucker
             None => {
-                println!("{self:?}");
                 todo!()
             }
         }
