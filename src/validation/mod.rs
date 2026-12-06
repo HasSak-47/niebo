@@ -418,6 +418,12 @@ impl Validator {
             EK::Intrinsic(_) => ValueKind::Value,
             EK::StructInit(_) => ValueKind::Value,
             EK::Call(_) => ValueKind::Value,
+            EK::UnaryOperation(operation)
+                if operation.operator
+                    == crate::ast::expressions::operations::UnaryOperator::Deref =>
+            {
+                ValueKind::Place
+            }
             EK::UnaryOperation(_) => ValueKind::Value,
             EK::Reference(_) => ValueKind::Value,
             EK::BinaryOperation(_) => ValueKind::Value,
@@ -537,25 +543,35 @@ impl Validator {
             EK::UnaryOperation(oper) => {
                 self.process_expression(&mut oper.operand)?;
                 let operand_ty = oper.operand.ret_ty.clone().unwrap();
-                let ty_data = &self.ty_registry.type_data(&operand_ty);
-                let operator = oper.operator.into_operation_call();
-                // shitty mapping from operator to the trait lmao
-                let oper_name =
-                    QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
+                if oper.operator == crate::ast::expressions::operations::UnaryOperator::Deref {
+                    match operand_ty.kind {
+                        TypeIDKind::Pointer(inner)
+                        | TypeIDKind::MutablePointer(inner)
+                        | TypeIDKind::Reference(inner)
+                        | TypeIDKind::MutableReference(inner) => *inner,
+                        _ => anyhow::bail!("cannot dereference {operand_ty}"),
+                    }
+                } else {
+                    let ty_data = &self.ty_registry.type_data(&operand_ty);
+                    let operator = oper.operator.into_operation_call();
+                    // shitty mapping from operator to the trait lmao
+                    let oper_name =
+                        QualifiedName::from(format!("core::traits::{}", operator.get(0).ident));
 
-                if ty_data.trait_data(&oper_name).is_none() {
-                    anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
+                    if ty_data.trait_data(&oper_name).is_none() {
+                        anyhow::bail!("{operand_ty} does not implement: {oper_name}",);
+                    }
+
+                    /* quick and dirty patch to generate associated types for trait return types
+                     */
+                    let mut ret_ty = (*ty_data.trait_data(&oper_name).unwrap().methods
+                        [&operator.get(1).ident]
+                        .ret_ty)
+                        .clone();
+
+                    self.resolve_type_id(&mut ret_ty)?;
+                    ret_ty
                 }
-
-                /* quick and dirty patch to generate associated types for trait return types
-                 */
-                let mut ret_ty = (*ty_data.trait_data(&oper_name).unwrap().methods
-                    [&operator.get(1).ident]
-                    .ret_ty)
-                    .clone();
-
-                self.resolve_type_id(&mut ret_ty)?;
-                ret_ty
             }
             EK::If(conditional) => {
                 self.process_expression(&mut conditional.condition)?;
@@ -603,23 +619,7 @@ impl Validator {
                 let mut ret_ty = *trait_.methods[&operator.get(1).ident].ret_ty.clone();
 
                 self.resolve_type_id(&mut ret_ty)?;
-                // fuck it a[b] should desugar into *Index(a,b), instead of Index(a,b)
-                // but too lazy to implement desugaring rn
-                if operator.get(0).ident == "Index" {
-                    if let TypeIDKind::Reference(r) = ret_ty.kind {
-                        (*r).clone()
-                    } else {
-                        unreachable!()
-                    }
-                } else if operator.get(0).ident == "IndexMut" {
-                    if let TypeIDKind::MutableReference(r) = ret_ty.kind {
-                        (*r).clone()
-                    } else {
-                        unreachable!()
-                    }
-                } else {
-                    ret_ty
-                }
+                ret_ty
             }
             EK::Assignment(a, b) => {
                 self.process_expression(a)?;
@@ -694,9 +694,7 @@ impl Validator {
                 self.ty_registry.determine_type_of_trait_call(call);
                 let ret_ty = *self
                     .ty_registry
-                    .types
-                    .get(&call.self_)
-                    .unwrap()
+                    .type_data(&call.self_)
                     .trait_data(&call.trait_name)
                     .unwrap()
                     .methods

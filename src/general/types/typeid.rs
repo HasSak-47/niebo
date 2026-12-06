@@ -75,8 +75,13 @@ impl std::fmt::Display for TypeIDKind {
             Self::Template(TemplateID { name }) => write!(f, "{name}")?,
             Self::Primitive(PrimitiveTypeID::Int(prec)) => write!(f, "i{prec:?}")?,
             Self::Primitive(PrimitiveTypeID::Uint(prec)) => write!(f, "u{prec:?}")?,
+            Self::Primitive(PrimitiveTypeID::Usize) => write!(f, "isize")?,
+            Self::Primitive(PrimitiveTypeID::Isize) => write!(f, "usize")?,
             Self::Pointer(ty) => write!(f, "*const {}", ty.kind)?,
             Self::MutablePointer(ty) => write!(f, "*mut {}", ty.kind)?,
+
+            Self::Reference(ty) => write!(f, "&{}", ty.kind)?,
+            Self::MutableReference(ty) => write!(f, "&mut {}", ty.kind)?,
             Self::Associated(ty) => write!(f, "{}::{}", ty.owner, ty.member)?,
             // too fucking lazyyy
             other => write!(f, "{other:?}")?,
@@ -513,36 +518,106 @@ impl TypeID {
         concrete: &TypeID,
         substitutions: &mut HashMap<String, TypeID>,
     ) -> bool {
-        use crate::general::types::typeid::TypeIDKind;
-
-        match (&pattern.kind, &concrete.kind) {
-            (TypeIDKind::Template(template), _) => match substitutions.get(&template.name) {
-                Some(previous) => previous == concrete,
-                None => {
-                    substitutions.insert(template.name.clone(), concrete.clone());
-                    true
-                }
-            },
-            (TypeIDKind::Array(a), TypeIDKind::Array(b))
-            | (TypeIDKind::Pointer(a), TypeIDKind::Pointer(b))
-            | (TypeIDKind::MutablePointer(a), TypeIDKind::MutablePointer(b))
-            | (TypeIDKind::Reference(a), TypeIDKind::Reference(b))
-            | (TypeIDKind::MutableReference(a), TypeIDKind::MutableReference(b)) => {
-                Self::match_type_pattern(a, b, substitutions)
-            }
-            (TypeIDKind::Named(a), TypeIDKind::Named(b)) => {
-                a.v.len() == b.v.len()
-                    && a.v.iter().zip(&b.v).all(|(a, b)| {
-                        a.ident == b.ident
-                            && a.template_spec.len() == b.template_spec.len()
-                            && a.template_spec.iter().zip(&b.template_spec).all(
-                                |(pattern, concrete)| {
-                                    Self::match_type_pattern(pattern, concrete, substitutions)
-                                },
-                            )
+        fn match_name(
+            pattern: &QualifiedName,
+            concrete: &QualifiedName,
+            substitutions: &mut HashMap<String, TypeID>,
+        ) -> bool {
+            pattern.v.len() == concrete.v.len()
+                && pattern
+                    .v
+                    .iter()
+                    .zip(&concrete.v)
+                    .all(|(pattern, concrete)| {
+                        pattern.ident == concrete.ident
+                            && pattern.template_spec.len() == concrete.template_spec.len()
+                            && pattern
+                                .template_spec
+                                .iter()
+                                .zip(&concrete.template_spec)
+                                .all(|(pattern, concrete)| {
+                                    match_pattern(pattern, concrete, substitutions)
+                                })
                     })
+        }
+
+        fn match_members(
+            pattern: &[(String, TypeID)],
+            concrete: &[(String, TypeID)],
+            substitutions: &mut HashMap<String, TypeID>,
+        ) -> bool {
+            pattern.len() == concrete.len()
+                && pattern.iter().zip(concrete).all(
+                    |((pattern_name, pattern_ty), (concrete_name, concrete_ty))| {
+                        pattern_name == concrete_name
+                            && match_pattern(pattern_ty, concrete_ty, substitutions)
+                    },
+                )
+        }
+
+        fn match_pattern(
+            pattern: &TypeID,
+            concrete: &TypeID,
+            substitutions: &mut HashMap<String, TypeID>,
+        ) -> bool {
+            match (&pattern.kind, &concrete.kind) {
+                (TypeIDKind::Template(template), _) => match substitutions.get(&template.name) {
+                    Some(previous) => previous == concrete,
+                    None => {
+                        substitutions.insert(template.name.clone(), concrete.clone());
+                        true
+                    }
+                },
+                (TypeIDKind::Array(a), TypeIDKind::Array(b))
+                | (TypeIDKind::Pointer(a), TypeIDKind::Pointer(b))
+                | (TypeIDKind::MutablePointer(a), TypeIDKind::MutablePointer(b))
+                | (TypeIDKind::Reference(a), TypeIDKind::Reference(b))
+                | (TypeIDKind::MutableReference(a), TypeIDKind::MutableReference(b)) => {
+                    match_pattern(a, b, substitutions)
+                }
+                (TypeIDKind::Named(a), TypeIDKind::Named(b)) => match_name(a, b, substitutions),
+                (TypeIDKind::Struct(a), TypeIDKind::Struct(b)) => {
+                    match_members(&a.members, &b.members, substitutions)
+                }
+                (TypeIDKind::Union(a), TypeIDKind::Union(b)) => {
+                    match_members(&a.members, &b.members, substitutions)
+                }
+                (TypeIDKind::Function(a), TypeIDKind::Function(b)) => {
+                    a.varidic == b.varidic
+                        && a.params.len() == b.params.len()
+                        && a.params
+                            .iter()
+                            .zip(&b.params)
+                            .all(|(a, b)| match_pattern(&a.ty, &b.ty, substitutions))
+                        && match_pattern(&a.ret_ty, &b.ret_ty, substitutions)
+                }
+                (TypeIDKind::Associated(a), TypeIDKind::Associated(b)) => {
+                    match_pattern(&a.owner, &b.owner, substitutions)
+                        && a.member.ident == b.member.ident
+                        && a.member.template_spec.len() == b.member.template_spec.len()
+                        && a.member
+                            .template_spec
+                            .iter()
+                            .zip(&b.member.template_spec)
+                            .all(|(a, b)| match_pattern(a, b, substitutions))
+                        && match (&a.trait_name, &b.trait_name) {
+                            (Some(a), Some(b)) => match_name(a, b, substitutions),
+                            (None, None) => true,
+                            _ => false,
+                        }
+                }
+                _ => pattern == concrete,
             }
-            _ => pattern == concrete,
+        }
+
+        // Pattern matching is transactional: a candidate that only partially
+        // matches must not leak bindings into the next candidate.
+        let mut candidate = substitutions.clone();
+        if match_pattern(pattern, concrete, &mut candidate) {
+            *substitutions = candidate;
+            true
+        } else {
+            false
         }
     }
 }
@@ -553,5 +628,53 @@ impl From<QualifiedName> for TypeID {
             kind: TypeIDKind::Named(path),
             ..TypeID::no_type()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn type_pattern_matches_repeated_template_bindings() {
+        let pattern = TypeID::function(
+            vec![TypeID::mutable_pointer(TypeID::template("T".into()))],
+            TypeID::mutable_pointer(TypeID::template("T".into())),
+            false,
+        );
+        let concrete = TypeID::function(
+            vec![TypeID::mutable_pointer(TypeID::int_p(32))],
+            TypeID::mutable_pointer(TypeID::int_p(32)),
+            false,
+        );
+        let mut substitutions = HashMap::new();
+
+        assert!(TypeID::match_type_pattern(
+            &pattern,
+            &concrete,
+            &mut substitutions
+        ));
+        assert_eq!(substitutions["T"], TypeID::int_p(32));
+    }
+
+    #[test]
+    fn failed_type_pattern_does_not_leak_substitutions() {
+        let pattern = TypeID::function(
+            vec![TypeID::template("T".into())],
+            TypeID::template("T".into()),
+            false,
+        );
+        let concrete = TypeID::function(vec![TypeID::int_p(32)], TypeID::uint_p(32), false);
+        let mut substitutions = HashMap::from([("Existing".into(), TypeID::bool())]);
+
+        assert!(!TypeID::match_type_pattern(
+            &pattern,
+            &concrete,
+            &mut substitutions
+        ));
+        assert_eq!(
+            substitutions,
+            HashMap::from([("Existing".into(), TypeID::bool())])
+        );
     }
 }

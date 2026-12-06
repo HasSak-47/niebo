@@ -194,11 +194,17 @@ impl BinaryOperation {
     pub fn simple_desugar(&self) -> Expression {
         let mut path = self.operator.into_operation_call();
         let method = path.v.pop().unwrap();
-        Expression::trait_call(
+        let call = Expression::trait_call(
             TypeID::self_(),
             path,
             method.ident,
             vec![self.operands[0].clone(), self.operands[1].clone()],
-        )
+        );
+
+        if self.operator == BinaryOperator::Index {
+            Expression::unary_operation(UnaryOperator::Deref, call)
+        } else {
+            call
+        }
     }
 }

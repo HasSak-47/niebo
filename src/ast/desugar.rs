@@ -200,6 +200,28 @@ mod tests {
     }
 
     #[test]
+    fn lowers_index_to_dereferenced_index_call() {
+        let mut expression = Expression::binary_operation(
+            BinaryOperator::Index,
+            Expression::identifier("items"),
+            Expression::literal("0"),
+        );
+
+        super::expression(&mut expression);
+
+        let ExpressionKind::UnaryOperation(deref) = &*expression.kind else {
+            panic!()
+        };
+        assert_eq!(deref.operator, UnaryOperator::Deref);
+        let ExpressionKind::TraitCall(call) = &*deref.operand.kind else {
+            panic!()
+        };
+        assert_eq!(call.trait_name.to_string(), "core::traits::Index");
+        assert_eq!(call.method, "index");
+        assert_eq!(call.params.len(), 2);
+    }
+
+    #[test]
     fn lowers_qualified_calls_to_associated_calls() {
         let mut expression = Expression::call(
             Expression::identifier("foo::Foo::bar"),

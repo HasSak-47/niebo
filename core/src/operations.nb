@@ -538,6 +538,10 @@ extend<T> *const T as Eq<*mut T> {
     fn eq(self: *const T, other: *const T) -> bool { return @eq_ptr_t(self, other); }
 }
 
+extend<T> *const T as Eq<*const void> {
+    fn eq(self: *const T, other: *const void) -> bool { return @eq_ptr_t_void(self, other); }
+}
+
 extend<T> *mut T as Eq<*const T> {
     fn eq(self: *mut T, other: *mut T) -> bool { return @eq_mut_ptr_t(self, other); }
 }
@@ -546,15 +550,16 @@ extend<T> *mut T as Eq<*mut T> {
     fn eq(self: *mut T, other: *mut T) -> bool { return @eq_mut_ptr_t(self, other); }
 }
 
-extend<T> *const T as Eq<*const void> {
-    fn eq(self: *const T, other: *const void) -> bool { return @eq_ptr_t_void(self, other); }
-}
-
 extend<T> *mut T as Eq<*const void> {
-    fn eq(self: *mut T, other: *mut T) -> bool { return @eq_mut_ptr_t_void(self, other); }
+    fn eq(self: *mut T, other: *const void) -> bool { return @eq_mut_ptr_t_void(self, other); }
 }
 
 extend<T> *mut T as Index<usize>{
     type Output = &T;
     fn index(self: *mut T, idx: usize) -> &T { return @index_ptr_t(self, idx); }
+}
+
+extend<T> *mut T as Index<i32>{
+    type Output = &T;
+    fn index(self: *mut T, idx: i32) -> &T { return @index_ptr_t(self, idx); }
 }

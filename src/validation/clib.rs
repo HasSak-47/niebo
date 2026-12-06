@@ -7,7 +7,7 @@ use anyhow::bail;
 use clang::{Clang, Index};
 
 use crate::{
-    ast::{function::FunctionBuilder, Definition, DefinitionKind, Visibility},
+    ast::{Definition, DefinitionKind, Visibility, function::FunctionBuilder},
     general::{
         naming::QualifiedName,
         types::{typeid::TypeID, typeshape::TypeShape},
