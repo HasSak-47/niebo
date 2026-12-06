@@ -91,12 +91,13 @@ pub fn handle_template_res<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TemplateR
 pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<FunctionBuilder> {
     assert_eq!(pair.as_rule(), Rule::fn_declaration);
     let mut inner = pair.into_inner().into_iter();
-    let is_const = inner.peek().unwrap().as_rule() == Rule::const_definition;
+    let is_const = inner.peek().unwrap().as_rule() == Rule::constant_modifier;
     if is_const {
         inner.next();
     }
 
     let ident = inner.next().unwrap();
+    assert_eq!(ident.as_rule(), Rule::identifier);
     let mut builder = FunctionBuilder::new(ident.as_str());
     if is_const {
         builder = builder.set_constant();
@@ -818,7 +819,16 @@ mod test {
             implementation.target,
             TypeID::named(QualifiedName::from("Vec2"))
         );
-        assert_eq!(implementation.trait_path.to_string(), "Add<Vec2>");
+        assert_eq!(implementation.trait_path.get(0).ident, "Add");
+        assert_eq!(
+            *implementation
+                .trait_path
+                .get(0)
+                .template_spec
+                .get(0)
+                .unwrap(),
+            TypeID::named(QualifiedName::from("Vec2"))
+        );
         assert!(matches!(
             implementation.definitions[0].kind,
             DefinitionKind::Type(_)
@@ -927,7 +937,7 @@ mod test {
 
     #[test]
     fn test_neg_intrinsic_expression() -> anyhow::Result<()> {
-        let expression = TokenStream::parse(Rule::expression, "@neg_i32(self)")?
+        let expression = TokenStream::parse(Rule::expression, "@neg(self)")?
             .next()
             .unwrap();
         let parsed = handle_expression(expression)?;
@@ -945,7 +955,7 @@ mod test {
 
     #[test]
     fn test_copy_intrinsic_expression() -> anyhow::Result<()> {
-        let expression = TokenStream::parse(Rule::expression, "@copy(i32)")?
+        let expression = TokenStream::parse(Rule::expression, "@copy(self)")?
             .next()
             .unwrap();
         let parsed = handle_expression(expression)?;

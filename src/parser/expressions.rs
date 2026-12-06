@@ -1,10 +1,11 @@
-use super::{handle_qualified_name, handle_statement, handle_type_expression, Rule};
+use super::{Rule, handle_qualified_name, handle_statement, handle_type_expression};
 
 use pest::iterators::Pair;
 use std::str::FromStr;
 
 use crate::{
     ast::expressions::{
+        Expression, ExpressionKind,
         block::Block,
         conditional::{Conditional, ConditionalBuilder},
         init::StructInit,
@@ -12,7 +13,6 @@ use crate::{
         literal::Literal,
         loops::{LoopExpression, WhileLoop},
         operations::{BinaryOperator, UnaryOperator},
-        Expression, ExpressionKind,
     },
     general::{naming::QualifiedNameSegment, types::typeid::TypeID},
 };
@@ -99,7 +99,7 @@ fn handle_intrinsic_expression<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Expre
     );
 
     let mut inner = pair.into_inner();
-    let kind = IntrinsicKind::from_str(inner.next().unwrap().as_str())?;
+    let kind = IntrinsicKind::from_qn(handle_qualified_name(inner.next().unwrap())?)?;
     let parameters = match inner.next() {
         Some(params) => handle_call_params(params)?,
         None => Vec::new(),

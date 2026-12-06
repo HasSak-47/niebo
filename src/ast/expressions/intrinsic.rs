@@ -1,6 +1,6 @@
-use std::{fmt::Display, str::FromStr};
+use std::fmt::Display;
 
-use crate::general::types::typeid::TypeID;
+use crate::general::{naming::QualifiedName, types::typeid::TypeID};
 
 use super::Expression;
 
@@ -32,11 +32,10 @@ impl Display for IntrinsicKind {
     }
 }
 
-impl FromStr for IntrinsicKind {
-    type Err = anyhow::Error;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        return Ok(match value {
+impl IntrinsicKind {
+    pub fn from_qn(value: QualifiedName) -> anyhow::Result<Self> {
+        let s = value.get(0);
+        return Ok(match s.ident.as_str() {
             "copy" => IntrinsicKind::Copy,
             "index_ptr" => IntrinsicKind::IndexPtr,
 
@@ -53,7 +52,10 @@ impl FromStr for IntrinsicKind {
             "geq" => IntrinsicKind::GEq,
             "les" => IntrinsicKind::Les,
             "gre" => IntrinsicKind::Gre,
-            td => todo!("{td:?}"),
+            "into" => IntrinsicKind::PrimitiveCoersion(s.template_spec[0].clone()),
+            "ptr_into" => IntrinsicKind::PtrCastring(s.template_spec[0].clone()),
+
+            fuck => unreachable!("{fuck}"),
         });
     }
 }
