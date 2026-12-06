@@ -176,6 +176,7 @@ impl Validator {
         match &ty.trait_name {
             Some(trait_name) => {
                 let data = self.ty_registry.type_data(&owner);
+                /*
                 Ok(data
                     .trait_data(trait_name)
                     .unwrap_or_else(|| {
@@ -183,6 +184,8 @@ impl Validator {
                     })
                     .types[&ty.member.ident]
                     .clone())
+                */
+                todo!()
             }
             // should this be even reachable
             // who knows fucker

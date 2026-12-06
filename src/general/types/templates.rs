@@ -21,6 +21,11 @@ pub struct TemplateRes {
 }
 
 impl TemplateRes {
+    pub fn no_restriction() -> Self {
+        Self {
+            restricted: Vec::new(),
+        }
+    }
     pub fn add_restriction(&mut self, name: String, restrictions: Vec<QualifiedName>) {
         self.restricted.push(Restriction { name, restrictions });
     }

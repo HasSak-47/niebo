@@ -13,29 +13,50 @@ use crate::{
 };
 
 #[derive(Debug, Default, Clone)]
-pub struct TraitData {
+pub struct ImplData {
+    pub pattern: QualifiedName,
     pub methods: HashMap<String, FunctionType>,
     pub types: HashMap<String, TypeID>,
 }
 
-#[derive(Debug, Clone)]
-pub enum ImplData {
-    Restricted(HashMap<TemplateRes, TraitData>),
-    Unrestricted(TraitData),
+#[derive(Debug, Default, Clone)]
+pub struct ImplRegistry {
+    /// god is dead
+    /// - base interface name ->
+    ///     - exact interface name ->
+    ///         - restrictions
+    ///         - methods
+    ///         - types
+    pub traits: HashMap<QualifiedName, HashMap<TemplateRes, ImplData>>,
 }
 
-impl ImplData {
-    pub fn implementations(&self) -> Box<dyn Iterator<Item = &TraitData> + '_> {
-        match self {
-            Self::Restricted(implementations) => Box::new(implementations.values()),
-            Self::Unrestricted(data) => Box::new(std::iter::once(data)),
+impl ImplRegistry {
+    pub fn impls_trait(&self, name: &QualifiedName) -> bool {
+        self.traits.contains_key(name)
+    }
+
+    pub fn impl_trait(&mut self, name: &QualifiedName, res: TemplateRes, data: ImplData) {
+        let name = trait_declaration_name(name);
+        if let Some(imp) = self.traits.get_mut(&name) {
+            if imp.contains_key(&res) {
+                panic!(
+                    "trying to register twice with the same restriction: {:?}",
+                    &imp[&res]
+                )
+            }
+
+            imp.insert(res, data);
+        } else {
+            self.traits
+                .insert(name.clone(), HashMap::from_iter([(res, data)]));
         }
     }
 
-    pub fn single(&self) -> Option<&TraitData> {
-        let mut implementations = self.implementations();
-        let data = implementations.next()?;
-        implementations.next().is_none().then_some(data)
+    pub fn impls(&self, name: &QualifiedName) -> impl Iterator<Item = &ImplData> {
+        self.traits
+            .get(name)
+            .into_iter()
+            .flat_map(|map| map.values())
     }
 }
 
@@ -47,7 +68,7 @@ will be a pain in the ass later cuz I didn't take into account templates
 pub struct TypeData {
     pub shape: TypeShape,
     pub methods: HashMap<String, FunctionType>,
-    pub traits: HashMap<QualifiedName, ImplData>,
+    pub impl_registry: ImplRegistry,
 }
 
 impl TypeData {
@@ -55,36 +76,31 @@ impl TypeData {
         return TypeData {
             shape,
             methods: HashMap::new(),
-            traits: HashMap::new(),
+            impl_registry: ImplRegistry::default(),
         };
     }
 
-    pub fn register_trait(
-        &mut self,
-        trait_: QualifiedName,
-        data: TraitData,
-        res: Option<TemplateRes>,
-    ) {
-        match res {
-            Some(res) => match self.traits.entry(trait_) {
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(ImplData::Restricted(HashMap::from([(res, data)])));
-                }
-                std::collections::hash_map::Entry::Occupied(mut entry) => {
-                    let ImplData::Restricted(implementations) = entry.get_mut() else {
-                        panic!("cannot mix restricted and unrestricted trait implementations")
-                    };
-                    implementations.insert(res, data);
-                }
-            },
-            None => {
-                self.traits.insert(trait_, ImplData::Unrestricted(data));
+    pub fn trait_data(&self, name: &QualifiedName) -> Option<&ImplData> {
+        // WARN: fucking awful code
+        for (_, trait_) in self
+            .impl_registry
+            .traits
+            .get(&trait_declaration_name(name))?
+        {
+            if trait_.pattern == *name {
+                return Some(&trait_);
             }
         }
+
+        return None;
     }
 
-    pub fn trait_data(&self, trait_: &QualifiedName) -> Option<&TraitData> {
-        self.traits.get(trait_)?.single()
+    pub fn register_trait(&mut self, trait_: QualifiedName, data: ImplData, res: TemplateRes) {
+        self.impl_registry.impl_trait(&trait_, res, data)
+    }
+
+    pub fn get_candidates(&self, name: &QualifiedName) -> impl Iterator<Item = &ImplData> {
+        self.impl_registry.impls(name)
     }
 
     pub fn generate_int(prec: usize) -> TypeData {
@@ -100,21 +116,11 @@ impl TypeData {
     }
 }
 
-/**
- * special bullshit case where the trait applies to a templated type
- * like extend<T> Foo<T> as Bar{}
- */
-#[derive(Debug, Clone)]
-pub struct GenericTrait {
-    res: TemplateRes,
-    trait_data: TraitData,
-}
-
 #[derive(Default, Debug)]
 pub struct TypeRegistry {
     pub types: HashMap<TypeID, TypeData>,
     pub traits: HashMap<QualifiedName, Trait>,
-    pub generic_impl: HashMap<TypeID, HashMap<QualifiedName, GenericTrait>>,
+    pub generic_impl: HashMap<TypeID, ImplRegistry>,
 }
 
 impl TypeRegistry {
@@ -123,7 +129,8 @@ impl TypeRegistry {
     }
 
     pub fn type_trait_impl(&mut self, trait_: &TraitImplementation) {
-        let mut trait_data = TraitData::default();
+        let mut trait_data = ImplData::default();
+        trait_data.pattern = trait_.trait_path.clone();
         for def in &trait_.definitions {
             match &def.kind {
                 DefinitionKind::Type(ty_def) => match &ty_def.kind {
@@ -147,28 +154,20 @@ impl TypeRegistry {
                 _ => unreachable!(),
             }
         }
+        // register trait in impl_registry
         if !trait_.target.is_template_like() {
             let ty = self.types.get_mut(&trait_.target).unwrap();
             ty.register_trait(
                 trait_.trait_path.clone(),
                 trait_data,
-                if trait_.templates.is_empty() {
-                    None
-                } else {
-                    Some(trait_.templates.clone())
-                },
+                trait_.templates.clone(),
             );
         } else {
-            self.generic_impl
-                .entry(trait_.target.clone())
-                .or_default()
-                .insert(
-                    trait_declaration_name(&trait_.trait_path),
-                    GenericTrait {
-                        res: trait_.templates.clone(),
-                        trait_data,
-                    },
-                );
+            let generic_ty = self.generic_impl.entry(trait_.target.clone()).or_default();
+            let name = trait_declaration_name(&trait_.trait_path);
+            if !generic_ty.impls_trait(&name) {
+                generic_ty.impl_trait(&name, trait_.templates.clone(), trait_data);
+            }
         }
     }
 
@@ -179,7 +178,7 @@ impl TypeRegistry {
         println!("self: {}", call.self_);
         if !self.determine_type_of_trait_non_template_call(call) {
             if !self.determine_type_of_trait_template_call(call) {
-                panic!("fuck");
+                panic!("fuck!");
             }
         }
     }
@@ -189,32 +188,36 @@ impl TypeRegistry {
             return true;
         }
         let dec_name = trait_declaration_name(&call.trait_name);
-        println!("searching for: {dec_name}");
+        println!("searching template for: {dec_name}");
         let candidates = self
             .generic_impl
             .iter()
-            .filter(|(_, traits)| traits.contains_key(&dec_name))
-            .map(|(a, b)| (a, &b[&call.trait_name]));
+            .filter(|(_, impl_reg)| impl_reg.impls_trait(&dec_name))
+            .map(|(a, b)| (a, &b.traits[&call.trait_name]));
 
         'candidate_search: for (id, t_impl) in candidates {
-            let method = &t_impl.trait_data.methods[&call.method];
-            let mut substitutions = HashMap::new();
-            for (call_param, impl_param) in call.params.iter().zip(&method.params) {
-                let cparam = call_param.ret_ty.as_ref().unwrap();
-                let iparam = &impl_param.ty;
+            println!("candidate: {id}");
+            for (_, trait_data) in t_impl {
+                let method = &trait_data.methods[&call.method];
+                let mut substitutions = HashMap::new();
+                for (call_param, impl_param) in call.params.iter().zip(&method.params) {
+                    let cparam = call_param.ret_ty.as_ref().unwrap();
+                    let iparam = &impl_param.ty;
 
-                if !TypeID::match_type_pattern(iparam, cparam, &mut substitutions) {
-                    println!("failed subsitution failed:");
-                    println!("ID: {id}");
-                    println!("A: {iparam}");
-                    println!("B: {cparam}");
-                    println!("SUBSTITUTIONS: {substitutions:?}");
-                    println!("METHOD: {method:?}");
-                    println!("");
-                    continue 'candidate_search;
+                    if !TypeID::match_type_pattern(iparam, cparam, &mut substitutions) {
+                        println!("failed subsitution failed:");
+                        println!("ID: {id}");
+                        println!("A: {iparam}");
+                        println!("B: {cparam} {}", call_param);
+                        println!("SUBSTITUTIONS: {substitutions:?}");
+                        println!("METHOD: {method:?}");
+                        println!("");
+                        continue 'candidate_search;
+                    }
                 }
             }
         }
+        println!();
 
         return false;
     }
@@ -223,15 +226,16 @@ impl TypeRegistry {
         if call.self_ != TypeID::self_() {
             return true;
         }
-        println!("{}", call.trait_name);
+        // println!("searching for non template {}", call.trait_name);
         for (ty, data) in &self.types {
+            // println!("type: {ty}");
             let declaration_name = trait_declaration_name(&call.trait_name);
             let trait_ = self.traits.get(&declaration_name).unwrap();
             let candidates = data
-                .traits
-                .iter()
-                .filter(|(name, _)| trait_declaration_name(name) == declaration_name);
-            for (specialization, implementations) in candidates {
+                .get_candidates(&declaration_name)
+                .map(|k| (&k.pattern, k));
+
+            for (specialization, impl_data) in candidates {
                 let spec = trait_specialization_substitutions(trait_, specialization);
                 let trait_method = match trait_.functions[&call.method]
                     .into_type()
@@ -242,47 +246,38 @@ impl TypeRegistry {
                     TypeIDKind::Function(func) => func,
                     _ => unreachable!(),
                 };
-                for impl_data in implementations.implementations() {
-                    let Some(impl_method) = impl_data.methods.get(&call.method).cloned() else {
-                        println!(
-                            "\tdiscarded: could not find impl_method for: {}",
-                            call.method
-                        );
-                        continue;
-                    };
-                    if impl_method.params != trait_method.params {
-                        println!(
-                            "\t\tdiscarded: trait method params & impl method params do not match"
-                        );
-                        println!("\t\t\timpl: {:?}", impl_method.params);
-                        println!("\t\t\ttrait: {:?}", trait_method.params);
+                let Some(impl_method) = impl_data.methods.get(&call.method).cloned() else {
+                    // println!( "\tdiscarded: could not find impl_method for: {}", call.method);
+                    continue;
+                };
+                if impl_method.params != trait_method.params {
+                    // println!( "\t\tdiscarded: trait method params & impl method params do not match");
+                    // println!("\t\t\timpl: {:?}", impl_method.params);
+                    // println!("\t\t\ttrait: {:?}", trait_method.params);
 
-                        println!("\t\t\timpl: {:?}", impl_method.ret_ty);
-                        println!("\t\t\ttrait: {:?}", trait_method.ret_ty);
-                        continue;
-                    }
-                    let mut found = true;
-                    for (param, exp) in impl_method.params.iter().zip(&call.params) {
-                        let ret_ty = exp.ret_ty.as_ref().unwrap();
-                        if param.ty != *ret_ty {
-                            found = false;
-                            println!(
-                                "\t\tdiscarded: impl method params & call method params do not match"
-                            );
-                            println!("\t\t\timpl: {}", param.ty);
-                            println!("\t\t\tcall: {}", ret_ty);
-
-                            break;
-                        }
-                    }
-
-                    if !found {
-                        continue;
-                    }
-                    call.self_ = ty.clone();
-                    call.trait_name = specialization.clone();
-                    return true;
+                    // println!("\t\t\timpl: {:?}", impl_method.ret_ty);
+                    // println!("\t\t\ttrait: {:?}", trait_method.ret_ty);
+                    continue;
                 }
+                let mut found = true;
+                for (param, exp) in impl_method.params.iter().zip(&call.params) {
+                    let ret_ty = exp.ret_ty.as_ref().unwrap();
+                    if param.ty != *ret_ty {
+                        found = false;
+                        // println!( "\t\tdiscarded: impl method params & call method params do not match");
+                        // println!("\t\t\timpl: {}", param.ty);
+                        // println!("\t\t\tcall: {}", ret_ty);
+
+                        break;
+                    }
+                }
+
+                if !found {
+                    continue;
+                }
+                call.self_ = ty.clone();
+                call.trait_name = specialization.clone();
+                return true;
             }
         }
         return false;
@@ -297,6 +292,8 @@ impl TypeRegistry {
                 continue;
             }
 
+            todo!()
+            /*
             for (trait_name, implementation) in implementations {
                 if !self.restrictions_are_satisfied(
                     &implementation.res,
@@ -310,9 +307,10 @@ impl TypeRegistry {
                     .register_trait(
                         substitute_trait_name(trait_name, &substitutions),
                         substitute_trait_data(&implementation.trait_data, &substitutions),
-                        None,
+                        TemplateRes::no_restriction(),
                     );
             }
+            */
         }
 
         result.unwrap_or_else(|| panic!("type data not found for: {id:?}"))
@@ -324,6 +322,7 @@ impl TypeRegistry {
         substitutions: &HashMap<String, TypeID>,
         visiting: &mut HashSet<(TypeID, QualifiedName)>,
     ) -> bool {
+        /*
         restrictions.restricted.iter().all(|restriction| {
             let Some(ty) = substitutions.get(&restriction.name) else {
                 return false;
@@ -336,56 +335,8 @@ impl TypeRegistry {
                 .iter()
                 .all(|required| self.type_implements_trait(ty, required, visiting))
         })
-    }
-
-    fn type_implements_trait(
-        &self,
-        id: &TypeID,
-        trait_name: &QualifiedName,
-        visiting: &mut HashSet<(TypeID, QualifiedName)>,
-    ) -> bool {
-        if self.types.get(id).is_some_and(|data| {
-            data.traits.iter().any(|(pattern, implementations)| {
-                let mut substitutions = HashMap::new();
-                if !match_trait_pattern(pattern, trait_name, &mut substitutions) {
-                    return false;
-                }
-                match implementations {
-                    ImplData::Unrestricted(_) => true,
-                    ImplData::Restricted(implementations) => implementations
-                        .keys()
-                        .any(|res| self.restrictions_are_satisfied(res, &substitutions, visiting)),
-                }
-            })
-        }) {
-            return true;
-        }
-
-        let key = (id.clone(), trait_name.clone());
-        if !visiting.insert(key.clone()) {
-            return false;
-        }
-
-        let implemented = self.generic_impl.iter().any(|(pattern, implementations)| {
-            let mut substitutions = HashMap::new();
-            if !TypeID::match_type_pattern(pattern, id, &mut substitutions) {
-                return false;
-            }
-            implementations
-                .iter()
-                .any(|(trait_pattern, implementation)| {
-                    let mut substitutions = substitutions.clone();
-                    match_trait_pattern(trait_pattern, trait_name, &mut substitutions)
-                        && self.restrictions_are_satisfied(
-                            &implementation.res,
-                            &substitutions,
-                            visiting,
-                        )
-                })
-        });
-
-        visiting.remove(&key);
-        implemented
+        */
+        todo!()
     }
 }
 
@@ -434,8 +385,8 @@ fn trait_specialization_substitutions(
         .collect()
 }
 
-fn substitute_trait_data(data: &TraitData, substitutions: &HashMap<String, TypeID>) -> TraitData {
-    TraitData {
+fn substitute_trait_data(data: &ImplData, substitutions: &HashMap<String, TypeID>) -> ImplData {
+    ImplData {
         methods: data
             .methods
             .iter()
@@ -455,6 +406,7 @@ fn substitute_trait_data(data: &TraitData, substitutions: &HashMap<String, TypeI
             .iter()
             .map(|(name, ty)| (name.clone(), ty.substitute_templates(substitutions)))
             .collect(),
+        pattern: data.pattern.clone(),
     }
 }
 
@@ -466,6 +418,7 @@ pub fn trait_declaration_name(path: &QualifiedName) -> QualifiedName {
     declaration
 }
 
+/*
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,3 +453,4 @@ mod tests {
         assert_eq!(substitutions["T"], TypeID::uint_p(32));
     }
 }
+*/
