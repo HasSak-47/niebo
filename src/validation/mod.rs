@@ -634,53 +634,47 @@ impl Validator {
 
                 a.ret_ty.as_ref().unwrap().clone()
             }
-            EK::Intrinsic(intrinsic) => match &mut intrinsic.kind {
-                IntrinsicKind::Copy => {
-                    self.process_expression(intrinsic.parameters.get_mut(0).unwrap())?;
-                    intrinsic.parameters[0].clone().ret_ty.unwrap()
+            // TODO: validate that the type passed is a primitive or a pointer!
+            // also array for indexing, maybe, who knows
+            EK::Intrinsic(intrinsic) => {
+                for param in &mut intrinsic.parameters {
+                    self.process_expression(param)?;
                 }
-                IntrinsicKind::NegI { prec }
-                | IntrinsicKind::AddI { prec }
-                | IntrinsicKind::SubI { prec }
-                | IntrinsicKind::MulI { prec }
-                | IntrinsicKind::DivI { prec }
-                | IntrinsicKind::ModI { prec } => TypeID::int_p(*prec),
 
-                IntrinsicKind::EqI { .. }
-                | IntrinsicKind::NEqI { .. }
-                | IntrinsicKind::LEqI { .. }
-                | IntrinsicKind::GEqI { .. }
-                | IntrinsicKind::LesI { .. }
-                | IntrinsicKind::GreI { .. } => TypeID::bool(),
+                match &mut intrinsic.kind {
+                    IntrinsicKind::Copy => intrinsic.parameters[0].clone().ret_ty.unwrap(),
 
-                IntrinsicKind::NegU { prec }
-                | IntrinsicKind::AddU { prec }
-                | IntrinsicKind::SubU { prec }
-                | IntrinsicKind::MulU { prec }
-                | IntrinsicKind::DivU { prec }
-                | IntrinsicKind::ModU { prec } => TypeID::uint_p(*prec),
+                    IntrinsicKind::Eq { .. }
+                    | IntrinsicKind::NEq { .. }
+                    | IntrinsicKind::LEq { .. }
+                    | IntrinsicKind::GEq { .. }
+                    | IntrinsicKind::Les { .. }
+                    | IntrinsicKind::Gre { .. } => TypeID::bool(),
 
-                IntrinsicKind::EqU { .. }
-                | IntrinsicKind::NEqU { .. }
-                | IntrinsicKind::LEqU { .. }
-                | IntrinsicKind::GEqU { .. }
-                | IntrinsicKind::LesU { .. }
-                | IntrinsicKind::GreU { .. } => TypeID::bool(),
+                    IntrinsicKind::Neg
+                    | IntrinsicKind::Add
+                    | IntrinsicKind::Sub
+                    | IntrinsicKind::Mul
+                    | IntrinsicKind::Div
+                    | IntrinsicKind::Mod => intrinsic.parameters[0].clone().ret_ty.unwrap(),
 
-                IntrinsicKind::NegF { prec }
-                | IntrinsicKind::AddF { prec }
-                | IntrinsicKind::SubF { prec }
-                | IntrinsicKind::MulF { prec }
-                | IntrinsicKind::DivF { prec } => TypeID::float_p(*prec),
+                    IntrinsicKind::IndexPtr => {
+                        if let TypeIDKind::Pointer(p) =
+                            intrinsic.parameters[0].clone().ret_ty.unwrap().kind
+                        {
+                            *p
+                        } else if let TypeIDKind::MutablePointer(p) =
+                            intrinsic.parameters[0].clone().ret_ty.unwrap().kind
+                        {
+                            *p
+                        } else {
+                            unreachable!()
+                        }
+                    }
 
-                IntrinsicKind::EqF { .. }
-                | IntrinsicKind::NEqF { .. }
-                | IntrinsicKind::LEqF { .. }
-                | IntrinsicKind::GEqF { .. }
-                | IntrinsicKind::LesF { .. }
-                | IntrinsicKind::GreF { .. } => TypeID::bool(),
-                td => todo!("{td:?}"),
-            },
+                    td => todo!("{td:?}"),
+                }
+            }
             EK::While(while_) => {
                 self.process_expression(&mut while_.condition)?;
                 self.process_expression(&mut while_.then)?;

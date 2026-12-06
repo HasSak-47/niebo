@@ -6,51 +6,51 @@ extend i8 as Copy<i8>{
 
 extend i8 as Neg<i8>{
     type Output = i8;
-    fn neg(self: i8) -> i8 { return @neg_i8(self); }
+    fn neg(self: i8) -> i8 { return @neg(self); }
 }
 
 extend i8 as Add<i8> {
     type Output = i8;
-    fn add(self: i8, other: i8) -> i8 { return @add_i8(self, other); }
+    fn add(self: i8, other: i8) -> i8 { return @add(self, other); }
 }
 
 extend i8 as Sub<i8> {
     type Output = i8;
-    fn sub(self: i8, other: i8) -> i8 { return @sub_i8(self, other); }
+    fn sub(self: i8, other: i8) -> i8 { return @sub(self, other); }
 }
 
 extend i8 as Mul<i8> {
     type Output = i8;
-    fn mul(self: i8, other: i8) -> i8 { return @mul_i8(self, other); }
+    fn mul(self: i8, other: i8) -> i8 { return @mul(self, other); }
 }
 
 extend i8 as Div<i8> {
     type Output = i8;
-    fn div(self: i8, other: i8) -> i8 { return @div_i8(self, other); }
+    fn div(self: i8, other: i8) -> i8 { return @div(self, other); }
 }
 
 extend i8 as Eq<i8>{
-    fn eq(self: i8, other: i8) -> bool { return @eq_i8(self, other); }
+    fn eq(self: i8, other: i8) -> bool { return @eq(self, other); }
 }
 
 extend i8 as NEq<i8>{
-    fn neq(self: i8, other: i8) -> bool { return @neq_i8(self, other); }
+    fn neq(self: i8, other: i8) -> bool { return @neq(self, other); }
 }
 
 extend i8 as LEq<i8>{
-    fn leq(self: i8, other: i8) -> bool { return @leq_i8(self, other); }
+    fn leq(self: i8, other: i8) -> bool { return @leq(self, other); }
 }
 
 extend i8 as GEq<i8>{
-    fn geq(self: i8, other: i8) -> bool { return @geq_i8(self, other); }
+    fn geq(self: i8, other: i8) -> bool { return @geq(self, other); }
 }
 
 extend i8 as Les<i8>{
-    fn les(self: i8, other: i8) -> bool { return @les_i8(self, other); }
+    fn les(self: i8, other: i8) -> bool { return @les(self, other); }
 }
 
 extend i8 as Gre<i8>{
-    fn gre(self: i8, other: i8) -> bool { return @gre_i8(self, other); }
+    fn gre(self: i8, other: i8) -> bool { return @gre(self, other); }
 }
 
 extend i16 as Copy<i16>{
@@ -59,51 +59,51 @@ extend i16 as Copy<i16>{
 
 extend i16 as Neg<i16>{
     type Output = i16;
-    fn neg(self: i16) -> i16 { return @neg_i16(self); }
+    fn neg(self: i16) -> i16 { return @neg(self); }
 }
 
 extend i16 as Add<i16> {
     type Output = i16;
-    fn add(self: i16, other: i16) -> i16 { return @add_i16(self, other); }
+    fn add(self: i16, other: i16) -> i16 { return @add(self, other); }
 }
 
 extend i16 as Sub<i16> {
     type Output = i16;
-    fn sub(self: i16, other: i16) -> i16 { return @sub_i16(self, other); }
+    fn sub(self: i16, other: i16) -> i16 { return @sub(self, other); }
 }
 
 extend i16 as Mul<i16> {
     type Output = i16;
-    fn mul(self: i16, other: i16) -> i16 { return @mul_i16(self, other); }
+    fn mul(self: i16, other: i16) -> i16 { return @mul(self, other); }
 }
 
 extend i16 as Div<i16> {
     type Output = i16;
-    fn div(self: i16, other: i16) -> i16 { return @div_i16(self, other); }
+    fn div(self: i16, other: i16) -> i16 { return @div(self, other); }
 }
 
 extend i16 as Eq<i16>{
-    fn eq(self: i16, other: i16) -> bool { return @eq_i16(self, other); }
+    fn eq(self: i16, other: i16) -> bool { return @eq(self, other); }
 }
 
 extend i16 as NEq<i16>{
-    fn neq(self: i16, other: i16) -> bool { return @neq_i16(self, other); }
+    fn neq(self: i16, other: i16) -> bool { return @neq(self, other); }
 }
 
 extend i16 as LEq<i16>{
-    fn leq(self: i16, other: i16) -> bool { return @leq_i16(self, other); }
+    fn leq(self: i16, other: i16) -> bool { return @leq(self, other); }
 }
 
 extend i16 as GEq<i16>{
-    fn geq(self: i16, other: i16) -> bool { return @geq_i16(self, other); }
+    fn geq(self: i16, other: i16) -> bool { return @geq(self, other); }
 }
 
 extend i16 as Les<i16>{
-    fn les(self: i16, other: i16) -> bool { return @les_i16(self, other); }
+    fn les(self: i16, other: i16) -> bool { return @les(self, other); }
 }
 
 extend i16 as Gre<i16>{
-    fn gre(self: i16, other: i16) -> bool { return @gre_i16(self, other); }
+    fn gre(self: i16, other: i16) -> bool { return @gre(self, other); }
 }
 
 extend i32 as Copy<i32>{
@@ -112,51 +112,51 @@ extend i32 as Copy<i32>{
 
 extend i32 as Neg<i32>{
     type Output = i32;
-    fn neg(self: i32) -> i32 { return @neg_i32(self); }
+    fn neg(self: i32) -> i32 { return @neg(self); }
 }
 
 extend i32 as Add<i32> {
     type Output = i32;
-    fn add(self: i32, other: i32) -> i32 { return @add_i32(self, other); }
+    fn add(self: i32, other: i32) -> i32 { return @add(self, other); }
 }
 
 extend i32 as Sub<i32> {
     type Output = i32;
-    fn sub(self: i32, other: i32) -> i32 { return @sub_i32(self, other); }
+    fn sub(self: i32, other: i32) -> i32 { return @sub(self, other); }
 }
 
 extend i32 as Mul<i32> {
     type Output = i32;
-    fn mul(self: i32, other: i32) -> i32 { return @mul_i32(self, other); }
+    fn mul(self: i32, other: i32) -> i32 { return @mul(self, other); }
 }
 
 extend i32 as Div<i32> {
     type Output = i32;
-    fn div(self: i32, other: i32) -> i32 { return @div_i32(self, other); }
+    fn div(self: i32, other: i32) -> i32 { return @div(self, other); }
 }
 
 extend i32 as Eq<i32>{
-    fn eq(self: i32, other: i32) -> bool { return @eq_i32(self, other); }
+    fn eq(self: i32, other: i32) -> bool { return @eq(self, other); }
 }
 
 extend i32 as NEq<i32>{
-    fn neq(self: i32, other: i32) -> bool { return @neq_i32(self, other); }
+    fn neq(self: i32, other: i32) -> bool { return @neq(self, other); }
 }
 
 extend i32 as LEq<i32>{
-    fn leq(self: i32, other: i32) -> bool { return @leq_i32(self, other); }
+    fn leq(self: i32, other: i32) -> bool { return @leq(self, other); }
 }
 
 extend i32 as GEq<i32>{
-    fn geq(self: i32, other: i32) -> bool { return @geq_i32(self, other); }
+    fn geq(self: i32, other: i32) -> bool { return @geq(self, other); }
 }
 
 extend i32 as Les<i32>{
-    fn les(self: i32, other: i32) -> bool { return @les_i32(self, other); }
+    fn les(self: i32, other: i32) -> bool { return @les(self, other); }
 }
 
 extend i32 as Gre<i32>{
-    fn gre(self: i32, other: i32) -> bool { return @gre_i32(self, other); }
+    fn gre(self: i32, other: i32) -> bool { return @gre(self, other); }
 }
 
 extend i64 as Copy<i64>{
@@ -165,51 +165,51 @@ extend i64 as Copy<i64>{
 
 extend i64 as Neg<i64>{
     type Output = i64;
-    fn neg(self: i64) -> i64 { return @neg_i64(self); }
+    fn neg(self: i64) -> i64 { return @neg(self); }
 }
 
 extend i64 as Add<i64> {
     type Output = i64;
-    fn add(self: i64, other: i64) -> i64 { return @add_i64(self, other); }
+    fn add(self: i64, other: i64) -> i64 { return @add(self, other); }
 }
 
 extend i64 as Sub<i64> {
     type Output = i64;
-    fn sub(self: i64, other: i64) -> i64 { return @sub_i64(self, other); }
+    fn sub(self: i64, other: i64) -> i64 { return @sub(self, other); }
 }
 
 extend i64 as Mul<i64> {
     type Output = i64;
-    fn mul(self: i64, other: i64) -> i64 { return @mul_i64(self, other); }
+    fn mul(self: i64, other: i64) -> i64 { return @mul(self, other); }
 }
 
 extend i64 as Div<i64> {
     type Output = i64;
-    fn div(self: i64, other: i64) -> i64 { return @div_i64(self, other); }
+    fn div(self: i64, other: i64) -> i64 { return @div(self, other); }
 }
 
 extend i64 as Eq<i64>{
-    fn eq(self: i64, other: i64) -> bool { return @eq_i64(self, other); }
+    fn eq(self: i64, other: i64) -> bool { return @eq(self, other); }
 }
 
 extend i64 as NEq<i64>{
-    fn neq(self: i64, other: i64) -> bool { return @neq_i64(self, other); }
+    fn neq(self: i64, other: i64) -> bool { return @neq(self, other); }
 }
 
 extend i64 as LEq<i64>{
-    fn leq(self: i64, other: i64) -> bool { return @leq_i64(self, other); }
+    fn leq(self: i64, other: i64) -> bool { return @leq(self, other); }
 }
 
 extend i64 as GEq<i64>{
-    fn geq(self: i64, other: i64) -> bool { return @geq_i64(self, other); }
+    fn geq(self: i64, other: i64) -> bool { return @geq(self, other); }
 }
 
 extend i64 as Les<i64>{
-    fn les(self: i64, other: i64) -> bool { return @les_i64(self, other); }
+    fn les(self: i64, other: i64) -> bool { return @les(self, other); }
 }
 
 extend i64 as Gre<i64>{
-    fn gre(self: i64, other: i64) -> bool { return @gre_i64(self, other); }
+    fn gre(self: i64, other: i64) -> bool { return @gre(self, other); }
 }
 
 extend u8 as Copy<u8>{
@@ -218,51 +218,51 @@ extend u8 as Copy<u8>{
 
 extend u8 as Neg<u8>{
     type Output = u8;
-    fn neg(self: u8) -> u8 { return @neg_u8(self); }
+    fn neg(self: u8) -> u8 { return @neg(self); }
 }
 
 extend u8 as Add<u8> {
     type Output = u8;
-    fn add(self: u8, other: u8) -> u8 { return @add_u8(self, other); }
+    fn add(self: u8, other: u8) -> u8 { return @add(self, other); }
 }
 
 extend u8 as Sub<u8> {
     type Output = u8;
-    fn sub(self: u8, other: u8) -> u8 { return @sub_u8(self, other); }
+    fn sub(self: u8, other: u8) -> u8 { return @sub(self, other); }
 }
 
 extend u8 as Mul<u8> {
     type Output = u8;
-    fn mul(self: u8, other: u8) -> u8 { return @mul_u8(self, other); }
+    fn mul(self: u8, other: u8) -> u8 { return @mul(self, other); }
 }
 
 extend u8 as Div<u8> {
     type Output = u8;
-    fn div(self: u8, other: u8) -> u8 { return @div_u8(self, other); }
+    fn div(self: u8, other: u8) -> u8 { return @div(self, other); }
 }
 
 extend u8 as Eq<u8>{
-    fn eq(self: u8, other: u8) -> bool { return @eq_u8(self, other); }
+    fn eq(self: u8, other: u8) -> bool { return @eq(self, other); }
 }
 
 extend u8 as NEq<u8>{
-    fn neq(self: u8, other: u8) -> bool { return @neq_u8(self, other); }
+    fn neq(self: u8, other: u8) -> bool { return @neq(self, other); }
 }
 
 extend u8 as LEq<u8>{
-    fn leq(self: u8, other: u8) -> bool { return @leq_u8(self, other); }
+    fn leq(self: u8, other: u8) -> bool { return @leq(self, other); }
 }
 
 extend u8 as GEq<u8>{
-    fn geq(self: u8, other: u8) -> bool { return @geq_u8(self, other); }
+    fn geq(self: u8, other: u8) -> bool { return @geq(self, other); }
 }
 
 extend u8 as Les<u8>{
-    fn les(self: u8, other: u8) -> bool { return @les_u8(self, other); }
+    fn les(self: u8, other: u8) -> bool { return @les(self, other); }
 }
 
 extend u8 as Gre<u8>{
-    fn gre(self: u8, other: u8) -> bool { return @gre_u8(self, other); }
+    fn gre(self: u8, other: u8) -> bool { return @gre(self, other); }
 }
 
 extend u16 as Copy<u16>{
@@ -271,51 +271,51 @@ extend u16 as Copy<u16>{
 
 extend u16 as Neg<u16>{
     type Output = u16;
-    fn neg(self: u16) -> u16 { return @neg_u16(self); }
+    fn neg(self: u16) -> u16 { return @neg(self); }
 }
 
 extend u16 as Add<u16> {
     type Output = u16;
-    fn add(self: u16, other: u16) -> u16 { return @add_u16(self, other); }
+    fn add(self: u16, other: u16) -> u16 { return @add(self, other); }
 }
 
 extend u16 as Sub<u16> {
     type Output = u16;
-    fn sub(self: u16, other: u16) -> u16 { return @sub_u16(self, other); }
+    fn sub(self: u16, other: u16) -> u16 { return @sub(self, other); }
 }
 
 extend u16 as Mul<u16> {
     type Output = u16;
-    fn mul(self: u16, other: u16) -> u16 { return @mul_u16(self, other); }
+    fn mul(self: u16, other: u16) -> u16 { return @mul(self, other); }
 }
 
 extend u16 as Div<u16> {
     type Output = u16;
-    fn div(self: u16, other: u16) -> u16 { return @div_u16(self, other); }
+    fn div(self: u16, other: u16) -> u16 { return @div(self, other); }
 }
 
 extend u16 as Eq<u16>{
-    fn eq(self: u16, other: u16) -> bool { return @eq_u16(self, other); }
+    fn eq(self: u16, other: u16) -> bool { return @eq(self, other); }
 }
 
 extend u16 as NEq<u16>{
-    fn neq(self: u16, other: u16) -> bool { return @neq_u16(self, other); }
+    fn neq(self: u16, other: u16) -> bool { return @neq(self, other); }
 }
 
 extend u16 as LEq<u16>{
-    fn leq(self: u16, other: u16) -> bool { return @leq_u16(self, other); }
+    fn leq(self: u16, other: u16) -> bool { return @leq(self, other); }
 }
 
 extend u16 as GEq<u16>{
-    fn geq(self: u16, other: u16) -> bool { return @geq_u16(self, other); }
+    fn geq(self: u16, other: u16) -> bool { return @geq(self, other); }
 }
 
 extend u16 as Les<u16>{
-    fn les(self: u16, other: u16) -> bool { return @les_u16(self, other); }
+    fn les(self: u16, other: u16) -> bool { return @les(self, other); }
 }
 
 extend u16 as Gre<u16>{
-    fn gre(self: u16, other: u16) -> bool { return @gre_u16(self, other); }
+    fn gre(self: u16, other: u16) -> bool { return @gre(self, other); }
 }
 
 extend u32 as Copy<u32>{
@@ -324,51 +324,51 @@ extend u32 as Copy<u32>{
 
 extend u32 as Neg<u32>{
     type Output = u32;
-    fn neg(self: u32) -> u32 { return @neg_u32(self); }
+    fn neg(self: u32) -> u32 { return @neg(self); }
 }
 
 extend u32 as Add<u32> {
     type Output = u32;
-    fn add(self: u32, other: u32) -> u32 { return @add_u32(self, other); }
+    fn add(self: u32, other: u32) -> u32 { return @add(self, other); }
 }
 
 extend u32 as Sub<u32> {
     type Output = u32;
-    fn sub(self: u32, other: u32) -> u32 { return @sub_u32(self, other); }
+    fn sub(self: u32, other: u32) -> u32 { return @sub(self, other); }
 }
 
 extend u32 as Mul<u32> {
     type Output = u32;
-    fn mul(self: u32, other: u32) -> u32 { return @mul_u32(self, other); }
+    fn mul(self: u32, other: u32) -> u32 { return @mul(self, other); }
 }
 
 extend u32 as Div<u32> {
     type Output = u32;
-    fn div(self: u32, other: u32) -> u32 { return @div_u32(self, other); }
+    fn div(self: u32, other: u32) -> u32 { return @div(self, other); }
 }
 
 extend u32 as Eq<u32>{
-    fn eq(self: u32, other: u32) -> bool { return @eq_u32(self, other); }
+    fn eq(self: u32, other: u32) -> bool { return @eq(self, other); }
 }
 
 extend u32 as NEq<u32>{
-    fn neq(self: u32, other: u32) -> bool { return @neq_u32(self, other); }
+    fn neq(self: u32, other: u32) -> bool { return @neq(self, other); }
 }
 
 extend u32 as LEq<u32>{
-    fn leq(self: u32, other: u32) -> bool { return @leq_u32(self, other); }
+    fn leq(self: u32, other: u32) -> bool { return @leq(self, other); }
 }
 
 extend u32 as GEq<u32>{
-    fn geq(self: u32, other: u32) -> bool { return @geq_u32(self, other); }
+    fn geq(self: u32, other: u32) -> bool { return @geq(self, other); }
 }
 
 extend u32 as Les<u32>{
-    fn les(self: u32, other: u32) -> bool { return @les_u32(self, other); }
+    fn les(self: u32, other: u32) -> bool { return @les(self, other); }
 }
 
 extend u32 as Gre<u32>{
-    fn gre(self: u32, other: u32) -> bool { return @gre_u32(self, other); }
+    fn gre(self: u32, other: u32) -> bool { return @gre(self, other); }
 }
 
 extend u64 as Copy<u64>{
@@ -377,51 +377,51 @@ extend u64 as Copy<u64>{
 
 extend u64 as Neg<u64>{
     type Output = u64;
-    fn neg(self: u64) -> u64 { return @neg_u64(self); }
+    fn neg(self: u64) -> u64 { return @neg(self); }
 }
 
 extend u64 as Add<u64> {
     type Output = u64;
-    fn add(self: u64, other: u64) -> u64 { return @add_u64(self, other); }
+    fn add(self: u64, other: u64) -> u64 { return @add(self, other); }
 }
 
 extend u64 as Sub<u64> {
     type Output = u64;
-    fn sub(self: u64, other: u64) -> u64 { return @sub_u64(self, other); }
+    fn sub(self: u64, other: u64) -> u64 { return @sub(self, other); }
 }
 
 extend u64 as Mul<u64> {
     type Output = u64;
-    fn mul(self: u64, other: u64) -> u64 { return @mul_u64(self, other); }
+    fn mul(self: u64, other: u64) -> u64 { return @mul(self, other); }
 }
 
 extend u64 as Div<u64> {
     type Output = u64;
-    fn div(self: u64, other: u64) -> u64 { return @div_u64(self, other); }
+    fn div(self: u64, other: u64) -> u64 { return @div(self, other); }
 }
 
 extend u64 as Eq<u64>{
-    fn eq(self: u64, other: u64) -> bool { return @eq_u64(self, other); }
+    fn eq(self: u64, other: u64) -> bool { return @eq(self, other); }
 }
 
 extend u64 as NEq<u64>{
-    fn neq(self: u64, other: u64) -> bool { return @neq_u64(self, other); }
+    fn neq(self: u64, other: u64) -> bool { return @neq(self, other); }
 }
 
 extend u64 as LEq<u64>{
-    fn leq(self: u64, other: u64) -> bool { return @leq_u64(self, other); }
+    fn leq(self: u64, other: u64) -> bool { return @leq(self, other); }
 }
 
 extend u64 as GEq<u64>{
-    fn geq(self: u64, other: u64) -> bool { return @geq_u64(self, other); }
+    fn geq(self: u64, other: u64) -> bool { return @geq(self, other); }
 }
 
 extend u64 as Les<u64>{
-    fn les(self: u64, other: u64) -> bool { return @les_u64(self, other); }
+    fn les(self: u64, other: u64) -> bool { return @les(self, other); }
 }
 
 extend u64 as Gre<u64>{
-    fn gre(self: u64, other: u64) -> bool { return @gre_u64(self, other); }
+    fn gre(self: u64, other: u64) -> bool { return @gre(self, other); }
 }
 
 extend f32 as Copy<f32>{
@@ -430,51 +430,51 @@ extend f32 as Copy<f32>{
 
 extend f32 as Neg<f32>{
     type Output = f32;
-    fn neg(self: f32) -> f32 { return @neg_f32(self); }
+    fn neg(self: f32) -> f32 { return @neg(self); }
 }
 
 extend f32 as Add<f32> {
     type Output = f32;
-    fn add(self: f32, other: f32) -> f32 { return @add_f32(self, other); }
+    fn add(self: f32, other: f32) -> f32 { return @add(self, other); }
 }
 
 extend f32 as Sub<f32> {
     type Output = f32;
-    fn sub(self: f32, other: f32) -> f32 { return @sub_f32(self, other); }
+    fn sub(self: f32, other: f32) -> f32 { return @sub(self, other); }
 }
 
 extend f32 as Mul<f32> {
     type Output = f32;
-    fn mul(self: f32, other: f32) -> f32 { return @mul_f32(self, other); }
+    fn mul(self: f32, other: f32) -> f32 { return @mul(self, other); }
 }
 
 extend f32 as Div<f32> {
     type Output = f32;
-    fn div(self: f32, other: f32) -> f32 { return @div_f32(self, other); }
+    fn div(self: f32, other: f32) -> f32 { return @div(self, other); }
 }
 
 extend f32 as Eq<f32>{
-    fn eq(self: f32, other: f32) -> bool { return @eq_f32(self, other); }
+    fn eq(self: f32, other: f32) -> bool { return @eq(self, other); }
 }
 
 extend f32 as NEq<f32>{
-    fn neq(self: f32, other: f32) -> bool { return @neq_f32(self, other); }
+    fn neq(self: f32, other: f32) -> bool { return @neq(self, other); }
 }
 
 extend f32 as LEq<f32>{
-    fn leq(self: f32, other: f32) -> bool { return @leq_f32(self, other); }
+    fn leq(self: f32, other: f32) -> bool { return @leq(self, other); }
 }
 
 extend f32 as GEq<f32>{
-    fn geq(self: f32, other: f32) -> bool { return @geq_f32(self, other); }
+    fn geq(self: f32, other: f32) -> bool { return @geq(self, other); }
 }
 
 extend f32 as Les<f32>{
-    fn les(self: f32, other: f32) -> bool { return @les_f32(self, other); }
+    fn les(self: f32, other: f32) -> bool { return @les(self, other); }
 }
 
 extend f32 as Gre<f32>{
-    fn gre(self: f32, other: f32) -> bool { return @gre_f32(self, other); }
+    fn gre(self: f32, other: f32) -> bool { return @gre(self, other); }
 }
 
 extend f64 as Copy<f64>{
@@ -483,83 +483,83 @@ extend f64 as Copy<f64>{
 
 extend f64 as Neg<f64>{
     type Output = f64;
-    fn neg(self: f64) -> f64 { return @neg_f64(self); }
+    fn neg(self: f64) -> f64 { return @neg(self); }
 }
 
 extend f64 as Add<f64> {
     type Output = f64;
-    fn add(self: f64, other: f64) -> f64 { return @add_f64(self, other); }
+    fn add(self: f64, other: f64) -> f64 { return @add(self, other); }
 }
 
 extend f64 as Sub<f64> {
     type Output = f64;
-    fn sub(self: f64, other: f64) -> f64 { return @sub_f64(self, other); }
+    fn sub(self: f64, other: f64) -> f64 { return @sub(self, other); }
 }
 
 extend f64 as Mul<f64> {
     type Output = f64;
-    fn mul(self: f64, other: f64) -> f64 { return @mul_f64(self, other); }
+    fn mul(self: f64, other: f64) -> f64 { return @mul(self, other); }
 }
 
 extend f64 as Div<f64> {
     type Output = f64;
-    fn div(self: f64, other: f64) -> f64 { return @div_f64(self, other); }
+    fn div(self: f64, other: f64) -> f64 { return @div(self, other); }
 }
 
 extend f64 as Eq<f64>{
-    fn eq(self: f64, other: f64) -> bool { return @eq_f64(self, other); }
+    fn eq(self: f64, other: f64) -> bool { return @eq(self, other); }
 }
 
 extend f64 as NEq<f64>{
-    fn neq(self: f64, other: f64) -> bool { return @neq_f64(self, other); }
+    fn neq(self: f64, other: f64) -> bool { return @neq(self, other); }
 }
 
 extend f64 as LEq<f64>{
-    fn leq(self: f64, other: f64) -> bool { return @leq_f64(self, other); }
+    fn leq(self: f64, other: f64) -> bool { return @leq(self, other); }
 }
 
 extend f64 as GEq<f64>{
-    fn geq(self: f64, other: f64) -> bool { return @geq_f64(self, other); }
+    fn geq(self: f64, other: f64) -> bool { return @geq(self, other); }
 }
 
 extend f64 as Les<f64>{
-    fn les(self: f64, other: f64) -> bool { return @les_f64(self, other); }
+    fn les(self: f64, other: f64) -> bool { return @les(self, other); }
 }
 
 extend f64 as Gre<f64>{
-    fn gre(self: f64, other: f64) -> bool { return @gre_f64(self, other); }
+    fn gre(self: f64, other: f64) -> bool { return @gre(self, other); }
 }
 
 extend<T> *const T as Eq<*const T> {
-    fn eq(self: *const T, other: *const T) -> bool { return @eq_ptr_t(self, other); }
+    fn eq(self: *const T, other: *const T) -> bool { return @eq(self, other); }
 }
 
 extend<T> *const T as Eq<*mut T> {
-    fn eq(self: *const T, other: *const T) -> bool { return @eq_ptr_t(self, other); }
+    fn eq(self: *const T, other: *const T) -> bool { return @eq(self, other); }
 }
 
 extend<T> *const T as Eq<*const void> {
-    fn eq(self: *const T, other: *const void) -> bool { return @eq_ptr_t_void(self, other); }
+    fn eq(self: *const T, other: *const void) -> bool { return @eq(self, other); }
 }
 
 extend<T> *mut T as Eq<*const T> {
-    fn eq(self: *mut T, other: *mut T) -> bool { return @eq_mut_ptr_t(self, other); }
+    fn eq(self: *mut T, other: *mut T) -> bool { return @eq(self, other); }
 }
 
 extend<T> *mut T as Eq<*mut T> {
-    fn eq(self: *mut T, other: *mut T) -> bool { return @eq_mut_ptr_t(self, other); }
+    fn eq(self: *mut T, other: *mut T) -> bool { return @eq(self, other); }
 }
 
 extend<T> *mut T as Eq<*const void> {
-    fn eq(self: *mut T, other: *const void) -> bool { return @eq_mut_ptr_t_void(self, other); }
+    fn eq(self: *mut T, other: *const void) -> bool { return @eq(self, other); }
 }
 
 extend<T> *mut T as Index<usize>{
     type Output = &T;
-    fn index(self: *mut T, idx: usize) -> &T { return @index_ptr_t(self, idx); }
+    fn index(self: *mut T, idx: usize) -> &T { return @index_ptr(self, idx); }
 }
 
 extend<T> *mut T as Index<i32>{
     type Output = &T;
-    fn index(self: *mut T, idx: i32) -> &T { return @index_ptr_t(self, idx); }
+    fn index(self: *mut T, idx: i32) -> &T { return @index_ptr(self, idx); }
 }

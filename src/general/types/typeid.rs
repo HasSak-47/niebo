@@ -3,12 +3,16 @@ use std::collections::HashMap;
 use crate::general::naming::{QualifiedName, QualifiedNameSegment};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum IntegerPrecision {
+    Bit(usize),
+    Size,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PrimitiveTypeID {
     Bool,
-    Int(usize),
-    Isize,
-    Uint(usize),
-    Usize,
+    Int(IntegerPrecision),
+    Uint(IntegerPrecision),
     Float(usize),
     Void,
 }
@@ -73,10 +77,14 @@ impl std::fmt::Display for TypeIDKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Template(TemplateID { name }) => write!(f, "{name}")?,
-            Self::Primitive(PrimitiveTypeID::Int(prec)) => write!(f, "i{prec:?}")?,
-            Self::Primitive(PrimitiveTypeID::Uint(prec)) => write!(f, "u{prec:?}")?,
-            Self::Primitive(PrimitiveTypeID::Usize) => write!(f, "isize")?,
-            Self::Primitive(PrimitiveTypeID::Isize) => write!(f, "usize")?,
+            Self::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Bit(prec))) => {
+                write!(f, "i{prec:?}")?
+            }
+            Self::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Bit(prec))) => {
+                write!(f, "u{prec:?}")?
+            }
+            Self::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Size)) => write!(f, "isize")?,
+            Self::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Size)) => write!(f, "usize")?,
             Self::Pointer(ty) => write!(f, "*const {}", ty.kind)?,
             Self::MutablePointer(ty) => write!(f, "*mut {}", ty.kind)?,
 
@@ -146,42 +154,42 @@ impl TypeID {
     #[allow(dead_code)]
     pub fn int() -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(32)),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Bit(32))),
             ..TypeID::no_type()
         }
     }
     #[allow(dead_code)]
     pub fn uint() -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(32)),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Bit(32))),
             ..TypeID::no_type()
         }
     }
 
     pub fn usize_() -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Isize),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Size)),
             ..TypeID::no_type()
         }
     }
 
     pub fn isize_() -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Usize),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Size)),
             ..TypeID::no_type()
         }
     }
 
     pub fn int_p(prec: usize) -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(prec)),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Bit(prec))),
             ..TypeID::no_type()
         }
     }
 
     pub fn uint_p(prec: usize) -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(prec)),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Bit(prec))),
             ..TypeID::no_type()
         }
     }

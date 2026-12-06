@@ -4,16 +4,16 @@ mod type_handling;
 use expressions::{handle_block_expression, handle_expression};
 use type_handling::*;
 
-use pest::{iterators::Pair, Parser};
+use pest::{Parser, iterators::Pair};
 use pest_derive::Parser;
 
 use crate::{
     ast::{
+        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Visibility,
         function::FunctionBuilder,
         module::{Module, ModuleKind},
         statements::Statement,
         traits::TraitBuilder,
-        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Visibility,
     },
     general::{
         naming::{QualifiedName, QualifiedNameSegment},
@@ -621,10 +621,7 @@ mod test {
 
         assert_eq!(
             handle_expression(expression)?,
-            Expression::unary_operation(
-                UnaryOperator::MutableRef,
-                Expression::identifier("value"),
-            )
+            Expression::unary_operation(UnaryOperator::MutableRef, Expression::identifier("value"),)
         );
         Ok(())
     }
@@ -891,14 +888,14 @@ mod test {
 
     #[test]
     fn test_intrinsic_expression() -> anyhow::Result<()> {
-        let expression = TokenStream::parse(Rule::expression, "@add_i32(self, other)")?
+        let expression = TokenStream::parse(Rule::expression, "@add(self, other)")?
             .next()
             .unwrap();
         let parsed = handle_expression(expression)?;
 
         match parsed.kind.as_ref() {
             ExpressionKind::Intrinsic(intrinsic) => {
-                assert_eq!(intrinsic.kind, IntrinsicKind::AddI { prec: 32 });
+                assert_eq!(intrinsic.kind, IntrinsicKind::Add);
                 assert_eq!(intrinsic.parameters.len(), 2);
             }
             other => panic!("expected intrinsic expression, got {other:?}"),
@@ -909,7 +906,7 @@ mod test {
 
     #[test]
     fn test_conversion_intrinsic_expression() -> anyhow::Result<()> {
-        let expression = TokenStream::parse(Rule::expression, "@i32_to_u32(self)")?
+        let expression = TokenStream::parse(Rule::expression, "@into<i32>(self)")?
             .next()
             .unwrap();
         let parsed = handle_expression(expression)?;
@@ -918,10 +915,7 @@ mod test {
             ExpressionKind::Intrinsic(intrinsic) => {
                 assert_eq!(
                     intrinsic.kind,
-                    IntrinsicKind::IToU {
-                        src_prec: 32,
-                        out_prec: 32,
-                    }
+                    IntrinsicKind::PrimitiveCoersion(TypeID::int_p(32))
                 );
                 assert_eq!(intrinsic.parameters.len(), 1);
             }
@@ -940,7 +934,7 @@ mod test {
 
         match parsed.kind.as_ref() {
             ExpressionKind::Intrinsic(intrinsic) => {
-                assert_eq!(intrinsic.kind, IntrinsicKind::NegI { prec: 32 });
+                assert_eq!(intrinsic.kind, IntrinsicKind::Neg);
                 assert_eq!(intrinsic.parameters.len(), 1);
             }
             other => panic!("expected intrinsic expression, got {other:?}"),

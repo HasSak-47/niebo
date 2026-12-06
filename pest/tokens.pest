@@ -76,7 +76,7 @@ expression_prefix = { unary_operator_prefix }
 // prefix_unary_operation_expression = { prefix_unary_operator ~ expression }
 unary_operator_prefix             = { "-" | "!" | "++" | "--" | "*" | ("&" ~ "mut"?) }
 
-intrinsic_expression = { "@" ~ identifier ~ "(" ~ call_params? ~ ")" }
+intrinsic_expression = { "@" ~ path ~ "(" ~ call_params? ~ ")" }
 if_expression       = { "if" ~ expression ~ block_expression ~ ("else" ~ (if_expression | block_expression))? }
 while_expression    = { ( identifier ~ ":" )? ~ "while" ~ expression ~ block_expression }
 for_expression      = { ( identifier ~ ":" )? ~ "for" ~ identifier ~ "in" ~ expression ~ block_expression }
