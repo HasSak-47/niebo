@@ -138,6 +138,10 @@ impl QualifiedName {
 
         return s;
     }
+
+    pub fn concat(&mut self, other: &mut QualifiedName) {
+        self.v.append(&mut other.v);
+    }
 }
 
 // isn't impl<T> AsRef<T> for T { ... } a default implementation?

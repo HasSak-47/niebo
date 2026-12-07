@@ -166,7 +166,7 @@ impl TypeRegistry {
         }
         if !self.determine_type_of_trait_non_template_call(call) {
             if !self.determine_type_of_trait_template_call(call) {
-                panic!("fuck!");
+                panic!("fuck! : {call:?}");
             }
         }
     }

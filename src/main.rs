@@ -11,7 +11,7 @@ use pretty_env_logger::init_custom_env;
 
 mod ast;
 mod general;
-mod llvm;
+mod ir;
 mod parser;
 mod validation;
 
@@ -50,7 +50,7 @@ fn main() -> anyhow::Result<()> {
     let mut v = Validator::new();
     let clang = Clang::new().unwrap();
     let mut c_cache = CCache::new(&clang)?;
-    v.process_project(project, &mut c_cache)?;
+    let generator = v.process_project(project, &mut c_cache)?;
 
     // compile(project, cli.out)?;
 

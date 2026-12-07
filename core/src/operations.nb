@@ -1,4 +1,4 @@
-import core::traits::{Add, Neg, Sub, Mul, Div, Eq, NEq, LEq, GEq, Les, Gre, Copy, Index};
+import core::traits::{Add, Neg, Sub, Mul, Div, Eq, NEq, LEq, GEq, Les, Gre, Copy, Index, Deref};
 
 extend i8 as Copy<i8>{
     fn copy(self: i8) -> i8 { return @copy(self); }
@@ -562,4 +562,9 @@ extend<T> *mut T as Index<usize>{
 extend<T> *mut T as Index<i32>{
     type Output = &T;
     fn index(self: *mut T, idx: i32) -> &T { return @index_ptr(self, idx); }
+}
+
+extend<T> &T as Deref {
+    type Output = T;
+    fn deref(self: &T) -> &T { return self; }
 }

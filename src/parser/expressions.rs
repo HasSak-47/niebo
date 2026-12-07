@@ -1,7 +1,6 @@
 use super::{Rule, handle_qualified_name, handle_statement, handle_type_expression};
 
 use pest::iterators::Pair;
-use std::str::FromStr;
 
 use crate::{
     ast::expressions::{

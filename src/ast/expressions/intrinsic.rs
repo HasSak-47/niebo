@@ -6,6 +6,7 @@ use super::Expression;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IntrinsicKind {
+    Deref,
     PrimitiveCoersion(TypeID),
     PtrCastring(TypeID),
 
@@ -38,6 +39,7 @@ impl IntrinsicKind {
         return Ok(match s.ident.as_str() {
             "copy" => IntrinsicKind::Copy,
             "index_ptr" => IntrinsicKind::IndexPtr,
+            "deref" => IntrinsicKind::Deref,
 
             "neg" => IntrinsicKind::Neg,
             "add" => IntrinsicKind::Add,

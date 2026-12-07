@@ -1,6 +1,9 @@
 use std::fmt::Display;
 
-use crate::general::{naming::QualifiedName, types::typeid::TypeID};
+use crate::{
+    ast::expressions::intrinsic::IntrinsicKind,
+    general::{naming::QualifiedName, types::typeid::TypeID},
+};
 
 use super::Expression;
 
@@ -109,6 +112,7 @@ impl UnaryOperator {
             UnaryOperator::Negation => ("Neg", "neg"),
             UnaryOperator::Increase => ("Inc", "ing"),
             UnaryOperator::Decrease => ("Dec", "dec"),
+            UnaryOperator::Deref => ("Deref", "deref"),
             td => todo!("{td:?}"),
         };
 
@@ -174,12 +178,17 @@ impl UnaryOperation {
     pub fn simple_desugar(&self) -> Expression {
         let mut path = self.operator.into_operation_call();
         let method = path.v.pop().unwrap();
-        Expression::trait_call(
+        let trait_call = Expression::trait_call(
             TypeID::self_(),
             path,
             method.ident,
             vec![self.operand.clone()],
-        )
+        );
+        if let UnaryOperator::Deref = self.operator {
+            Expression::intrinsic(IntrinsicKind::Deref, vec![trait_call])
+        } else {
+            trait_call
+        }
     }
 }
 
@@ -202,7 +211,7 @@ impl BinaryOperation {
         );
 
         if self.operator == BinaryOperator::Index {
-            Expression::unary_operation(UnaryOperator::Deref, call)
+            Expression::unary_operation(UnaryOperator::Deref, call).simple_desugar()
         } else {
             call
         }

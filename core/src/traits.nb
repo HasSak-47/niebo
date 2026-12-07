@@ -60,3 +60,8 @@ pub inter Index<T>{
     type Output;
     fn index(self: Self, idx: T) -> Self::Output;
 }
+
+pub inter Deref {
+    type Output;
+    fn deref(self: Self) -> Self::Output;
+}
