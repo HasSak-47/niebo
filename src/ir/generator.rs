@@ -8,7 +8,7 @@ use crate::{
         expressions::{Expression, ExpressionKind, intrinsic::IntrinsicKind, literal::LiteralInfo},
         function::{FunctionC, FunctionDeclaration as AstDeclaration, FunctionDefinition},
         module::Module as AstModule,
-        project::Project,
+        project::{Project, ProjectType},
         statements::{Statement, StatementKind},
     },
     general::{
@@ -19,7 +19,10 @@ use crate::{
         },
     },
     ir::{self, *},
-    validation::{Scope, ty_registry::TypeRegistry},
+    validation::{
+        Scope,
+        ty_registry::{TypeRegistry, trait_declaration_name},
+    },
 };
 
 pub struct IRGenerator {
@@ -32,12 +35,43 @@ impl IRGenerator {
     /// Consumes a validated project and returns its IR.
     pub fn generate(self) -> Result<ir::Module> {
         let mut ir = ir::Module::default();
-        for project in self.project.external_projects.values() {
-            collect(&project.root_module, &self.ty_registry, &mut ir, false)?;
+        // Header declarations are registered in `Scope` by the validator and
+        // are not part of the source module's definitions.  Preserve them in
+        // the IR so the LLVM lowerer can resolve direct calls such as
+        // `printf` and `scanf` instead of treating them as unknown functions.
+        for (name, function) in self.scope.c_functions() {
+            ir.declarations.push(c_declaration(&name, &function));
         }
+        collect_project_dependencies(&self.project, &self.ty_registry, &mut ir)?;
         collect(&self.project.root_module, &self.ty_registry, &mut ir, true)?;
+        if matches!(self.project.ty, ProjectType::Executable) {
+            let qualified = QualifiedName::from(format!("{}::main", self.project.name));
+            let entry = QualifiedName::from("main");
+            for declaration in &mut ir.declarations {
+                if declaration.name == qualified {
+                    declaration.name = entry.clone();
+                }
+            }
+            for function in &mut ir.functions {
+                if function.decl.name == qualified {
+                    function.decl.name = entry.clone();
+                }
+            }
+        }
         Ok(ir)
     }
+}
+
+fn collect_project_dependencies(
+    project: &Project,
+    registry: &TypeRegistry,
+    output: &mut ir::Module,
+) -> Result<()> {
+    for dependency in project.external_projects.values() {
+        collect_project_dependencies(dependency, registry, output)?;
+        collect(&dependency.root_module, registry, output, true)?;
+    }
+    Ok(())
 }
 
 impl TryFrom<IRGenerator> for ir::Module {
@@ -70,6 +104,213 @@ fn collect(
             DefinitionKind::Module(module) => collect(module, registry, output, bodies)?,
             _ => {}
         }
+    }
+    for implementation in &module.trait_impls {
+        for def in &implementation.definitions {
+            let declaration = trait_declaration_name(&implementation.trait_path);
+
+            let mut specialized = false;
+            for impl_registry in registry.generic_impl.values() {
+                if let Some(entries) = impl_registry.traits.get(&declaration) {
+                    for data in entries.values().filter(|data| !data.specialize.is_empty()) {
+                        let target = implementation.target.substitute_templates(&data.specialize);
+                        let path =
+                            substitute_trait_path(&implementation.trait_path, &data.specialize);
+                        collect_trait_impl_definition(
+                            &path, &target, &data.specialize, def, registry, output, bodies,
+                        )?;
+                        specialized = true;
+                    }
+                }
+            }
+
+            if !specialized {
+                collect_trait_impl_definition(
+                    &implementation.trait_path,
+                    &implementation.target,
+                    &HashMap::new(),
+                    def,
+                    registry,
+                    output,
+                    bodies,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_trait_impl_definition(
+    trait_path: &QualifiedName,
+    target: &TypeID,
+    substitutions: &HashMap<String, TypeID>,
+    def: &Definition,
+    registry: &TypeRegistry,
+    output: &mut ir::Module,
+    bodies: bool,
+) -> Result<()> {
+    let Some(method) = def.name.last() else {
+        return Ok(());
+    };
+    if contains_template(target) {
+        return Ok(());
+    }
+
+    let name = mangle_trait_method(trait_path, &method.ident, Some(target));
+    let mut named = def.clone();
+
+    named.name = name.clone();
+    if let DefinitionKind::FunctionDefinition(function) = &mut named.kind {
+        for (_, ty) in &mut function.decl.parameters {
+            *ty = ty.substitute_templates(substitutions);
+        }
+        if let Some(ty) = &mut function.decl.return_ty {
+            *ty = ty.substitute_templates(substitutions);
+        }
+        specialize_block(&mut function.body, substitutions);
+    }
+    match &named.kind {
+        DefinitionKind::FunctionDefinition(f) if bodies => output
+            .functions
+            .push(FunctionLowerer::new(&named, f, registry, &mut output.strings).lower()?),
+        DefinitionKind::FunctionDefinition(f) => {
+            output.declarations.push(declaration(&name, &f.decl))
+        }
+        DefinitionKind::FunctionDeclaration(f) => output.declarations.push(declaration(&name, f)),
+        DefinitionKind::FunctionC(f) => output.declarations.push(c_declaration(&name, f)),
+        _ => {}
+    }
+    Ok(())
+}
+
+fn specialize_block(block: &mut crate::ast::expressions::block::Block, substitutions: &HashMap<String, TypeID>) {
+    for statement in &mut block.statements {
+        match &mut statement.kind {
+            crate::ast::statements::StatementKind::Expression(expression)
+            | crate::ast::statements::StatementKind::Value(Some(expression))
+            | crate::ast::statements::StatementKind::Return(Some(expression)) => {
+                specialize_expression(expression, substitutions);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn specialize_expression(expression: &mut crate::ast::expressions::Expression, substitutions: &HashMap<String, TypeID>) {
+    if let Some(ty) = &mut expression.ret_ty {
+        *ty = ty.substitute_templates(substitutions);
+    }
+    if let crate::ast::expressions::ExpressionKind::TraitCall(call) = expression.kind.as_mut() {
+        call.self_ = call.self_.substitute_templates(substitutions);
+        for parameter in &mut call.params {
+            specialize_expression(parameter, substitutions);
+        }
+    }
+    if let crate::ast::expressions::ExpressionKind::Intrinsic(intrinsic) = expression.kind.as_mut() {
+        for parameter in &mut intrinsic.parameters {
+            specialize_expression(parameter, substitutions);
+        }
+    }
+}
+
+fn mangle_trait_method(
+    trait_name: &QualifiedName,
+    method: &str,
+    receiver: Option<&TypeID>,
+) -> QualifiedName {
+    let mut result = trait_name.clone();
+    if let Some(segment) = result.v.last_mut() {
+        if let Some(ty) = receiver.or_else(|| segment.template_spec.first()) {
+            let type_name = match &ty.kind {
+                TypeIDKind::Pointer(inner)
+                | TypeIDKind::MutablePointer(inner)
+                | TypeIDKind::Reference(inner)
+                | TypeIDKind::MutableReference(inner) => format!("_PTR_{}", type_mangle(inner)),
+                _ => type_mangle(ty),
+            };
+            let interface = segment.ident.clone();
+            let args = segment
+                .template_spec
+                .iter()
+                .map(|arg| {
+                    let text = type_mangle(arg);
+                    format!("T{}{}", text.len(), text)
+                })
+                .collect::<String>();
+            segment.ident = format!(
+                "_NBT{}{}I{}{}{}",
+                type_name.len(),
+                type_name,
+                interface.len(),
+                interface,
+                args
+            );
+            segment.template_spec.clear();
+        }
+    }
+    result.add_segment(method);
+    result
+}
+
+fn contains_template(ty: &TypeID) -> bool {
+    match &ty.kind {
+        TypeIDKind::Template(_) | TypeIDKind::SelfT => true,
+        TypeIDKind::Pointer(x)
+        | TypeIDKind::MutablePointer(x)
+        | TypeIDKind::Reference(x)
+        | TypeIDKind::MutableReference(x) => contains_template(x),
+        _ => false,
+    }
+}
+
+fn substitute_trait_path(
+    path: &QualifiedName,
+    substitutions: &HashMap<String, TypeID>,
+) -> QualifiedName {
+    let mut result = path.clone();
+    for segment in &mut result.v {
+        for argument in &mut segment.template_spec {
+            *argument = argument.substitute_templates(substitutions);
+        }
+    }
+    result
+}
+
+fn type_mangle(ty: &TypeID) -> String {
+    match &ty.kind {
+        TypeIDKind::Pointer(inner)
+        | TypeIDKind::MutablePointer(inner)
+        | TypeIDKind::Reference(inner)
+        | TypeIDKind::MutableReference(inner) => format!("_PTR_{}", type_mangle(inner)),
+        _ => ty.to_string(),
+    }
+}
+
+fn collect_impl_definition(
+    def: &Definition,
+    owner: &QualifiedName,
+    registry: &TypeRegistry,
+    output: &mut ir::Module,
+    bodies: bool,
+) -> Result<()> {
+    let Some(method) = def.name.last() else {
+        return Ok(());
+    };
+    let name = owner.joined(method.ident.clone());
+    let mut named = def.clone();
+    named.name = name.clone();
+    match &named.kind {
+        DefinitionKind::FunctionDefinition(f) if bodies => output.functions.push(
+            FunctionLowerer::new(&named, f, registry, &mut output.strings)
+                .lower()
+                .with_context(|| format!("lowering core/impl function {name}"))?,
+        ),
+        DefinitionKind::FunctionDefinition(f) => {
+            output.declarations.push(declaration(&name, &f.decl))
+        }
+        DefinitionKind::FunctionDeclaration(f) => output.declarations.push(declaration(&name, f)),
+        DefinitionKind::FunctionC(f) => output.declarations.push(c_declaration(&name, f)),
+        _ => {}
     }
     Ok(())
 }
@@ -370,7 +611,12 @@ impl<'a> FunctionLowerer<'a> {
                     .iter()
                     .map(|argument| self.value(argument))
                     .collect::<Result<_>>()?;
-                let target = CallTarget::Direct(call.trait_name.joined(call.method.clone()));
+                let receiver_ty = call.params.first().map(|p| ty(p)).transpose()?;
+                let target = CallTarget::Direct(mangle_trait_method(
+                    &call.trait_name,
+                    &call.method,
+                    receiver_ty.as_ref(),
+                ));
                 self.emit(ty(expression)?, ValueKind::Call { target, arguments })
             }
             other => bail!("lowering is not implemented for `{other}`"),
@@ -647,12 +893,12 @@ impl<'a> FunctionLowerer<'a> {
     }
 
     fn emit_instruction(&mut self, instruction: Instruction) {
-        debug_assert!(!self.is_terminated());
+        assert!(!self.is_terminated());
         self.blocks[self.current.0].instructions.push(instruction);
     }
 
     fn terminate(&mut self, terminator: Terminator) {
-        debug_assert!(!self.is_terminated());
+        assert!(!self.is_terminated());
         self.blocks[self.current.0].terminator = Some(terminator);
     }
 

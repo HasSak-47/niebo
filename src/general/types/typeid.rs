@@ -1,12 +1,9 @@
 use std::collections::HashMap;
 
-use crate::general::naming::{QualifiedName, QualifiedNameSegment};
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum IntegerPrecision {
-    Bit(usize),
-    Size,
-}
+use crate::general::{
+    naming::{QualifiedName, QualifiedNameSegment},
+    types::IntegerPrecision,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PrimitiveTypeID {

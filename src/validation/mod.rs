@@ -5,8 +5,11 @@ use std::collections::HashMap;
 
 use crate::{
     ast::{
-        Definition, DefinitionKind,
-        expressions::{Expression, ValueKind, call::Call, intrinsic::IntrinsicKind},
+        Definition, DefinitionKind, Variable,
+        expressions::{
+            Expression, ExpressionKind, ValueKind, call::Call, intrinsic::IntrinsicKind,
+        },
+        function::{FunctionC, FunctionDeclaration},
         module::Module,
         project::Project,
     },
@@ -24,10 +27,9 @@ use crate::{
 
 #[derive(Debug)]
 pub enum SymbolKind {
-    Function,
-    Variable,
-    ExternalFuncion(String),
-    ExternalVariable(String),
+    Function(FunctionDeclaration),
+    FunctionC(FunctionC),
+    Variable(Variable),
 }
 
 #[derive(Debug)]
@@ -47,31 +49,76 @@ pub struct LocalSymbol {
  */
 #[derive(Default, Debug)]
 pub struct Scope {
-    global: HashMap<QualifiedName, TypeID>,
-    local: Vec<HashMap<QualifiedName, TypeID>>,
+    global: HashMap<QualifiedName, GlobalSymbol>,
+    local: Vec<HashMap<QualifiedName, LocalSymbol>>,
 }
 
 impl Scope {
     pub fn get_symbol_ty(&self, name: &QualifiedName) -> anyhow::Result<TypeID> {
         for scope in self.local.iter().rev() {
             if scope.contains_key(name) {
-                return Ok(scope.get(name).unwrap().clone());
+                return Ok(scope.get(name).unwrap().ty.clone());
             }
         }
 
         if self.global.contains_key(name) {
-            return Ok(self.global.get(name).unwrap().clone());
+            return Ok(self.global.get(name).unwrap().ty.clone());
         }
 
         anyhow::bail!("failed to find symbol: {name}\n{self:?}");
     }
 
-    pub fn register_global(&mut self, name: &QualifiedName, ty: &TypeID) {
-        self.global.insert(name.clone(), ty.clone());
+    pub fn register_c_function(&mut self, name: &QualifiedName, func: &FunctionC) {
+        self.global.insert(
+            name.clone(),
+            GlobalSymbol {
+                ty: func.into_type(),
+                kind: SymbolKind::FunctionC(func.clone()),
+            },
+        );
+    }
+
+    pub fn register_function(&mut self, name: &QualifiedName, func: &FunctionDeclaration) {
+        self.global.insert(
+            name.clone(),
+            GlobalSymbol {
+                ty: func.into_type(),
+                kind: SymbolKind::Function(func.clone()),
+            },
+        );
     }
 
     pub fn register_local(&mut self, name: &QualifiedName, ty: TypeID) {
-        self.local.last_mut().unwrap().insert(name.clone(), ty);
+        self.local
+            .last_mut()
+            .unwrap()
+            .insert(name.clone(), LocalSymbol { ty, mutable: true });
+        // I love treating everything as mutable and ignoring consts
+        // it's going to be a fucking pain later
+    }
+
+    pub fn get_niebo_function(&self, name: &QualifiedName) -> Option<&FunctionDeclaration> {
+        match self.global.get(name) {
+            Some(GlobalSymbol {
+                kind: SymbolKind::Function(f),
+                ..
+            }) => Some(&f),
+            _ => None,
+        }
+    }
+
+    /// Return the C functions imported from headers.  These declarations live
+    /// in the validator scope (the header cache does not add them to the AST
+    /// module), so the IR generator needs an explicit way to carry them into
+    /// the generated module.
+    pub fn c_functions(&self) -> Vec<(QualifiedName, FunctionC)> {
+        self.global
+            .iter()
+            .filter_map(|(name, symbol)| match &symbol.kind {
+                SymbolKind::FunctionC(function) => Some((name.clone(), function.clone())),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn push_scope(&mut self) {
@@ -195,9 +242,8 @@ impl Validator {
             ty.owner.as_ref().clone()
         };
         match &ty.trait_name {
-            Some(_) => {
+            Some(trait_name) => {
                 let data = self.ty_registry.type_data(&owner);
-                /*
                 Ok(data
                     .trait_data(trait_name)
                     .unwrap_or_else(|| {
@@ -205,8 +251,6 @@ impl Validator {
                     })
                     .types[&ty.member.ident]
                     .clone())
-                */
-                todo!()
             }
             // should this be even reachable
             // who knows fucker
@@ -436,19 +480,13 @@ impl Validator {
         }
         use crate::ast::expressions::ExpressionKind as EK;
         exp.val_kind = Some(match &mut *exp.kind {
+            EK::MemberAccess(_) => ValueKind::Place,
+            EK::Identifier(_) => ValueKind::Place,
+
             EK::Literal(_) => ValueKind::Value,
-            EK::Intrinsic(_) => ValueKind::Value,
             EK::StructInit(_) => ValueKind::Value,
             EK::Call(_) => ValueKind::Value,
-            EK::UnaryOperation(operation)
-                if operation.operator
-                    == crate::ast::expressions::operations::UnaryOperator::Deref =>
-            {
-                ValueKind::Place
-            }
-            EK::UnaryOperation(_) => ValueKind::Value,
-            EK::Reference(_) => ValueKind::Value,
-            EK::BinaryOperation(_) => ValueKind::Value,
+            EK::Reference(_) => ValueKind::Place,
             EK::Block(_) => ValueKind::Value,
             EK::If(_) => ValueKind::Value,
             EK::Loop(_) => ValueKind::Value,
@@ -456,7 +494,7 @@ impl Validator {
             EK::Assignment(_, _) => ValueKind::Value,
             EK::Casting(_, _) => ValueKind::Value,
             EK::TraitCall(_) => ValueKind::Value,
-            EK::MemberAccess(_) => ValueKind::Place,
+            EK::Intrinsic(_) => ValueKind::Value,
 
             td => todo!("{td:?}"),
         });
@@ -467,6 +505,34 @@ impl Validator {
     fn process_expression(&mut self, exp: &mut Expression) -> anyhow::Result<()> {
         self.process_expression_ty(exp)?;
         self.process_expression_value(exp)?;
+
+        // simple inlining for the bullshit case for noops
+        // note for the future
+        // I SHOULD KEEP TRACK OF THE FUNCTION DECLARATION FOR INLINING
+        match &*exp.kind {
+            ExpressionKind::TraitCall(call) => {
+                let method = self
+                    .ty_registry
+                    .type_data(&call.self_)
+                    .trait_data(&call.trait_name)
+                    .unwrap()
+                    .methods
+                    .get(&call.method)
+                    .unwrap()
+                    .clone();
+
+                if method
+                    .attr
+                    .iter()
+                    .find(|a| a.name.get(0).ident == "noop")
+                    .is_some()
+                {
+                    assert_eq!(call.params.len(), 1);
+                    *exp = call.params[0].clone();
+                }
+            }
+            _ => {}
+        }
 
         return Ok(());
     }
@@ -498,8 +564,6 @@ impl Validator {
 
                     if let Ok(ty) = self.scope.get_symbol_ty(&curr) {
                         ty
-                        // if it cannot be found as a symbol it must be a trait definition + method
-                        // no it may not lmao
                     } else {
                         println!("'{curr}' vs '{id}'");
                         println!("{:?}", self.scope.global.keys());
@@ -629,11 +693,17 @@ impl Validator {
                         if let TypeIDKind::Pointer(p) =
                             intrinsic.parameters[0].clone().ret_ty.unwrap().kind
                         {
-                            *p
+                            // `index_ptr` computes an address, so its result is a
+                            // reference to the pointee rather than the pointee
+                            // value itself.  Keeping the reference here is
+                            // important for lowering: the surrounding trait
+                            // method returns `&T`, and LLVM must therefore emit
+                            // `ret ptr`, not load and return an `i32`.
+                            TypeID::reference(*p)
                         } else if let TypeIDKind::MutablePointer(p) =
                             intrinsic.parameters[0].clone().ret_ty.unwrap().kind
                         {
-                            *p
+                            TypeID::reference(*p)
                         } else {
                             unreachable!()
                         }
@@ -652,17 +722,14 @@ impl Validator {
                 }
             }
             EK::While(while_) => {
-                self.process_expression(&mut while_.condition)?;
-                self.process_expression(&mut while_.then)?;
-
-                while_.condition.ret_ty.clone().unwrap()
+                unreachable!("")
             }
             EK::TraitCall(call) => {
                 for exp in &mut call.params {
                     self.process_expression(exp)?;
                 }
                 self.ty_registry.determine_type_of_trait_call(call);
-                let method_data = self
+                *self
                     .ty_registry
                     .type_data(&call.self_)
                     .trait_data(&call.trait_name)
@@ -670,21 +737,9 @@ impl Validator {
                     .methods
                     .get(&call.method)
                     .unwrap()
-                    .clone();
-                // shitty noop bullshit lmao
-                if method_data
-                    .attr
-                    .iter()
-                    .find(|a| a.name == QualifiedName::from("noop"))
-                    .is_some()
-                {
-                    let new_exp = call.params[0].clone();
-                    *exp = new_exp;
-                    exp.ret_ty.clone().unwrap()
-                } else {
-                    let ret_ty = *method_data.ty.ret_ty.clone();
-                    ret_ty
-                }
+                    .ty
+                    .ret_ty
+                    .clone()
             }
 
             EK::MemberAccess(access) => {
@@ -729,9 +784,8 @@ impl Validator {
                     self.resolve_type_id(return_ty)?;
                 }
                 self.scope.push_scope();
-                let local_scope = self.scope.local.last_mut().unwrap();
                 for (name, ty) in &func.decl.parameters {
-                    local_scope.insert(name.into(), ty.clone());
+                    self.scope.register_local(&name.into(), ty.clone());
                 }
 
                 use crate::ast::statements::StatementKind as ST;
@@ -795,10 +849,10 @@ impl Validator {
                 self.ty_registry.register_type(ty, ty_def.clone());
             }
             DK::FunctionDefinition(func) => {
-                self.scope.register_global(&name, &func.decl.into_type());
+                self.scope.register_function(&name, &func.decl);
             }
             DK::FunctionC(func) => {
-                self.scope.register_global(&name, &func.into_type());
+                self.scope.register_c_function(&name, &func);
             }
             DK::Trait(_) | DK::Module(_) => {}
             td => todo!("{td:?}"),

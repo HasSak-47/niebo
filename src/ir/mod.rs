@@ -1,5 +1,6 @@
 pub mod formatter;
 pub mod generator;
+pub mod lowerer;
 
 use std::fmt::Display;
 

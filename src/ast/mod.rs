@@ -1,5 +1,5 @@
-pub mod desugar;
 pub mod attributes;
+pub mod desugar;
 pub mod expressions;
 pub mod function;
 pub mod module;

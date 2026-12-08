@@ -49,6 +49,7 @@ fn main() -> i32 {
         }
         else {
             let aux : *mut i32 = realloc(numbers, 4 * (count + 1));
+            printf("aux: %p count: %d size: %d\n", aux, count, 4 * (count + 1));
             if(aux == nullptr){
                 printf("realloc failed! : %p %p\n", numbers, aux);
                 return;
@@ -63,13 +64,15 @@ fn main() -> i32 {
 
     let mut i : i32 = 0;
     while i < count {
-        printf("%d ", numbers[i]);
+        printf("%i: %d\n", i, numbers[i]) ;
         i = i + 1;
     }
     let data = compute_data(numbers, count);
 
-    printf("average: %f", data.average);
-    printf("exiting...");
+    printf("min: %d\n", data.min);
+    printf("max: %d\n", data.max);
+    printf("average: %f\n", data.average);
+    printf("exiting...\n");
 
-    return;
+    return 0;
 }

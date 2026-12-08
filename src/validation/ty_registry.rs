@@ -24,16 +24,20 @@ pub struct ImplData {
     pub restrictions: TemplateRes,
     pub methods: HashMap<String, FunctionData>,
     pub types: HashMap<String, TypeID>,
+
+    // this is only for generic_impl but since this is shared between concrete types and generic
+    // types here it goes yay :)
+    pub specialize: HashMap<String, TypeID>,
 }
 
 #[derive(Debug, Default, Clone)]
 pub struct ImplRegistry {
-    /// god is dead
-    /// - base interface name ->
-    ///     - implementation pattern ->
-    ///         - restrictions
-    ///         - methods
-    ///         - types
+    // god is dead
+    // - base interface name ->
+    //     - implementation pattern ->
+    //         - restrictions
+    //         - methods
+    //         - types
     pub traits: HashMap<QualifiedName, HashMap<QualifiedName, ImplData>>,
 }
 
@@ -170,7 +174,7 @@ impl TypeRegistry {
         }
     }
 
-    pub fn determine_type_of_trait_call(&self, call: &mut TraitCall) {
+    pub fn determine_type_of_trait_call(&mut self, call: &mut TraitCall) {
         if call.self_ != TypeID::self_() {
             return;
         }
@@ -181,20 +185,18 @@ impl TypeRegistry {
         }
     }
 
-    fn determine_type_of_trait_template_call(&self, call: &mut TraitCall) -> bool {
+    fn determine_type_of_trait_template_call(&mut self, call: &mut TraitCall) -> bool {
         if call.self_ != TypeID::self_() {
             return true;
         }
         let dec_name = trait_declaration_name(&call.trait_name);
-        // println!("searching template for: {dec_name}");
         let candidates = self
             .generic_impl
-            .iter()
+            .iter_mut()
             .filter(|(_, impl_reg)| impl_reg.impls_trait(&dec_name))
-            .map(|(a, b)| (a, &b.traits[&dec_name]));
+            .map(|(a, b)| (a, b.traits.get_mut(&dec_name).unwrap()));
 
         for (id, t_impl) in candidates {
-            // println!("candidate: {id}");
             'candidate: for (name, trait_data) in t_impl {
                 let method = &trait_data.methods[&call.method];
                 let mut substitutions = HashMap::new();
@@ -203,18 +205,12 @@ impl TypeRegistry {
                     let iparam = &impl_param.ty;
 
                     if !TypeID::match_type_pattern(iparam, cparam, &mut substitutions) {
-                        // println!("failed subsitution failed:");
-                        // println!("A: {iparam}");
-                        // println!("B: {cparam} {}", call_param);
-                        // println!("SUBSTITUTIONS: {substitutions:?}");
-                        // println!("METHOD: {method:?}");
-                        // println!("");
                         continue 'candidate;
                     }
                 }
-                // println!("found!");
                 call.self_ = id.substitute_templates(&substitutions);
                 call.trait_name = substitute_trait_name(name, &substitutions);
+                trait_data.specialize = substitutions;
 
                 return true;
             }
@@ -227,9 +223,8 @@ impl TypeRegistry {
         if call.self_ != TypeID::self_() {
             return true;
         }
-        // println!("searching for non template {}", call.trait_name);
+
         for (ty, data) in &self.types {
-            // println!("type: {ty}");
             let declaration_name = trait_declaration_name(&call.trait_name);
             let trait_ = self.traits.get(&declaration_name).unwrap();
             let candidates = data
@@ -248,16 +243,9 @@ impl TypeRegistry {
                     _ => unreachable!(),
                 };
                 let Some(impl_method) = impl_data.methods.get(&call.method).cloned() else {
-                    // println!( "\tdiscarded: could not find impl_method for: {}", call.method);
                     continue;
                 };
                 if impl_method.ty.params != trait_method.params {
-                    // println!( "\t\tdiscarded: trait method params & impl method params do not match");
-                    // println!("\t\t\timpl: {:?}", impl_method.params);
-                    // println!("\t\t\ttrait: {:?}", trait_method.params);
-
-                    // println!("\t\t\timpl: {:?}", impl_method.ret_ty);
-                    // println!("\t\t\ttrait: {:?}", trait_method.ret_ty);
                     continue;
                 }
                 let mut found = true;
@@ -265,9 +253,6 @@ impl TypeRegistry {
                     let ret_ty = exp.ret_ty.as_ref().unwrap();
                     if param.ty != *ret_ty {
                         found = false;
-                        // println!( "\t\tdiscarded: impl method params & call method params do not match");
-                        // println!("\t\t\timpl: {}", param.ty);
-                        // println!("\t\t\tcall: {}", ret_ty);
 
                         break;
                     }
@@ -281,6 +266,7 @@ impl TypeRegistry {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -385,6 +371,7 @@ fn trait_specialization_substitutions(
 
 fn substitute_trait_data(data: &ImplData, substitutions: &HashMap<String, TypeID>) -> ImplData {
     ImplData {
+        specialize: HashMap::new(),
         methods: data
             .methods
             .iter()

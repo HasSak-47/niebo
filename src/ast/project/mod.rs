@@ -38,7 +38,14 @@ mod chmura {
 }
 
 #[derive(Debug, Clone)]
+pub enum ProjectType {
+    Library,
+    Executable,
+}
+
+#[derive(Debug, Clone)]
 pub struct Project {
+    pub ty: ProjectType,
     pub source_string: String,
     pub root_module: Module,
     pub external_projects: HashMap<String, Project>,
@@ -127,6 +134,7 @@ impl Project {
         Self::add_core_imports(&mut root);
 
         let mut project = Project {
+            ty: ProjectType::Executable,
             source_string: buffer,
             root_module: root,
             external_projects: HashMap::new(),
@@ -182,6 +190,11 @@ impl Project {
 
         Self::load_modules(&mut root, src_path)?;
         let project = Project {
+            ty: if chmura.lib.is_some() {
+                ProjectType::Library
+            } else {
+                ProjectType::Executable
+            },
             source_string: buffer,
             root_module: root,
             external_projects: HashMap::new(),

@@ -1,7 +1,12 @@
-use std::{env::current_dir, path::PathBuf};
+use std::{
+    env::current_dir,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use clang::Clang;
 use clap::{Parser, ValueEnum};
+use inkwell::context::Context;
 
 use crate::{
     ast::project::Project,
@@ -47,15 +52,35 @@ fn main() -> anyhow::Result<()> {
     };
     crate::ast::desugar::project(&mut project);
 
+    let project_name = project.name.clone();
+    if cli.out.extension().is_none() {
+        fs::create_dir_all(&cli.out)?;
+    }
     let v = Validator::new();
     let clang = Clang::new().unwrap();
     let mut c_cache = CCache::new(&clang)?;
     let generator = v.process_project(project, &mut c_cache)?;
-    // println!("{}", generator.project.root_module);
+    let ir_path = output_path(&cli.out, &project_name, "proc.nb");
+    fs::write(&ir_path, generator.project.root_module.to_string())?;
+
     let ir = generator.generate()?;
-    println!("{}", ir);
+    let ir_path = output_path(&cli.out, &project_name, "ir");
+    fs::write(&ir_path, ir.to_string())?;
 
-    // compile(project, cli.out)?;
+    let context = Context::create();
+    let lowerer = crate::ir::lowerer::Lowerer::new(&context);
+    let module = lowerer.lower_module(&ir)?;
 
-    return Ok(());
+    let text = module.print_to_string().to_string();
+    let ll_path = output_path(&cli.out, &project_name, "ll");
+    fs::write(&ll_path, &text)?;
+    Ok(())
+}
+
+fn output_path(out: &Path, project_name: &str, extension: &str) -> PathBuf {
+    if out.extension().is_some() {
+        out.to_path_buf()
+    } else {
+        out.join(format!("{project_name}.{extension}"))
+    }
 }

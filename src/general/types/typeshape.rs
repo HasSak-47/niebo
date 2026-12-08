@@ -1,14 +1,14 @@
 use super::typeid::TypeID;
 use std::collections::{HashMap, HashSet};
 
-use crate::general::naming::QualifiedName;
+use crate::general::{naming::QualifiedName, types::IntegerPrecision};
 use std::fmt::Display;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrimitiveTypeShape {
     Bool,
-    Int(usize),
-    Uint(usize),
+    Int(IntegerPrecision),
+    Uint(IntegerPrecision),
     Float(usize),
     Void,
 }
@@ -84,8 +84,12 @@ impl Display for TypeShape {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.kind {
             TypeKind::Primitive(PrimitiveTypeShape::Bool) => write!(f, "bool"),
-            TypeKind::Primitive(PrimitiveTypeShape::Int(prec)) => write!(f, "i{prec}"),
-            TypeKind::Primitive(PrimitiveTypeShape::Uint(prec)) => write!(f, "u{prec}"),
+            TypeKind::Primitive(PrimitiveTypeShape::Int(IntegerPrecision::Bit(prec))) => {
+                write!(f, "i{prec}")
+            }
+            TypeKind::Primitive(PrimitiveTypeShape::Uint(IntegerPrecision::Bit(prec))) => {
+                write!(f, "u{prec}")
+            }
             TypeKind::Primitive(PrimitiveTypeShape::Float(prec)) => write!(f, "f{prec}"),
             TypeKind::Primitive(PrimitiveTypeShape::Void) => write!(f, "void"),
             TypeKind::Struct(data) => write_shape_members(f, "struct", &data.members),
@@ -129,6 +133,7 @@ impl Display for TypeShape {
                 Ok(())
             }
             TypeKind::Alias(ty) => write!(f, "{ty}"),
+            _ => todo!(),
         }
     }
 }
@@ -170,28 +175,28 @@ impl TypeShape {
 
     pub fn int() -> Self {
         Self {
-            kind: TypeKind::Primitive(PrimitiveTypeShape::Int(32)),
+            kind: TypeKind::Primitive(PrimitiveTypeShape::Int(IntegerPrecision::Bit(32))),
             ..TypeShape::no_type()
         }
     }
 
     pub fn uint() -> Self {
         Self {
-            kind: TypeKind::Primitive(PrimitiveTypeShape::Uint(32)),
+            kind: TypeKind::Primitive(PrimitiveTypeShape::Uint(IntegerPrecision::Bit(32))),
             ..TypeShape::no_type()
         }
     }
 
     pub fn int_p(prec: usize) -> Self {
         Self {
-            kind: TypeKind::Primitive(PrimitiveTypeShape::Int(prec)),
+            kind: TypeKind::Primitive(PrimitiveTypeShape::Int(IntegerPrecision::Bit(prec))),
             ..TypeShape::no_type()
         }
     }
 
     pub fn uint_p(prec: usize) -> Self {
         Self {
-            kind: TypeKind::Primitive(PrimitiveTypeShape::Uint(prec)),
+            kind: TypeKind::Primitive(PrimitiveTypeShape::Uint(IntegerPrecision::Bit(prec))),
             ..TypeShape::no_type()
         }
     }
@@ -295,6 +300,17 @@ impl TypeShape {
     pub fn template(restrictions: Vec<QualifiedName>) -> TypeShape {
         TypeShape {
             kind: TypeKind::Template(TemplateID { restrictions }),
+        }
+    }
+
+    pub fn sizeof(&self) -> usize {
+        match self.kind {
+            TypeKind::Reference(_)
+            | TypeKind::MutableReference(_)
+            | TypeKind::Pointer(_)
+            | TypeKind::MutablePointer(_) => size_of::<*const i32>(),
+            TypeKind::Primitive(PrimitiveTypeShape::Int(IntegerPrecision::Bit(prec))) => prec,
+            _ => todo!(),
         }
     }
 }
