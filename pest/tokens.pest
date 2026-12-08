@@ -43,7 +43,8 @@ type_declaration = { (struct_declaration | union_declaration | variant_declarati
 type_definition = { struct_definition | union_definition | variant_definition | alias_definition }
 
 constant_modifier = { "const" }
-fn_declaration = { constant_modifier? ~ "fn" ~ identifier ~ template_def? ~ "(" ~ fn_params? ~ ")" ~ ("->" ~ type_expr)? }
+attribute = { "@" ~ path ~ "(" ~ call_params? ~ ")" }
+fn_declaration = { attribute* ~ constant_modifier? ~ "fn" ~ identifier ~ template_def? ~ "(" ~ fn_params? ~ ")" ~ ("->" ~ type_expr)? }
 fn_definition  = { fn_declaration ~ block_expression }
 
 module_definition = { "lib" ~ identifier ~ (";" | ("{" ~ stream ~ "}")) }

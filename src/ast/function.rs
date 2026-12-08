@@ -15,6 +15,7 @@ pub struct FunctionBuilder {
     pub constant: bool,
     pub body: Option<Block>,
     pub visibility: Visibility,
+    pub attributes: Vec<Attribute>,
 }
 
 impl FunctionBuilder {
@@ -29,6 +30,7 @@ impl FunctionBuilder {
             body: None,
             template: TemplateRes::default(),
             specialization: TemplateSpec::default(),
+            attributes: Vec::new(),
         }
     }
 
@@ -74,8 +76,14 @@ impl FunctionBuilder {
         return self;
     }
 
+    pub fn add_attribute(mut self, attribute: Attribute) -> Self {
+        self.attributes.push(attribute);
+        self
+    }
+
     pub fn build_c_function(self) -> Definition {
         let fun_c = FunctionC {
+            attributes: self.attributes,
             varidic: self.varidic,
             return_ty: self.ret_ty,
             constant: self.constant,
@@ -92,6 +100,7 @@ impl FunctionBuilder {
     pub fn build_dec(self) -> Definition {
         assert!(self.body.is_none());
         let f = FunctionDeclaration {
+            attributes: self.attributes,
             constant: self.constant,
             varidic: self.varidic,
             parameters: self
@@ -116,6 +125,7 @@ impl FunctionBuilder {
         let f = FunctionDefinition {
             body,
             decl: FunctionDeclaration {
+                attributes: self.attributes,
                 constant: self.constant,
                 varidic: self.varidic,
                 parameters: self
@@ -148,6 +158,7 @@ pub struct FunctionDefinition {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDeclaration {
+    pub attributes: Vec<Attribute>,
     pub constant: bool,
     pub varidic: bool,
     pub return_ty: Option<TypeID>,
@@ -167,6 +178,7 @@ impl FunctionDeclaration {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionC {
+    pub attributes: Vec<Attribute>,
     pub varidic: bool,
     pub constant: bool,
     pub return_ty: Option<TypeID>,

@@ -9,7 +9,8 @@ use pest_derive::Parser;
 
 use crate::{
     ast::{
-        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Visibility,
+        Attribute, Definition, DefinitionKind, Implementation, Import, TraitImplementation,
+        Visibility,
         function::FunctionBuilder,
         module::{Module, ModuleKind},
         statements::Statement,
@@ -91,6 +92,13 @@ pub fn handle_template_res<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<TemplateR
 pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<FunctionBuilder> {
     assert_eq!(pair.as_rule(), Rule::fn_declaration);
     let mut inner = pair.into_inner().into_iter();
+    let mut attributes = Vec::new();
+    while inner
+        .peek()
+        .is_some_and(|pair| pair.as_rule() == Rule::attribute)
+    {
+        attributes.push(handle_attribute(inner.next().unwrap())?);
+    }
     let is_const = inner.peek().unwrap().as_rule() == Rule::constant_modifier;
     if is_const {
         inner.next();
@@ -99,32 +107,47 @@ pub fn handle_fn_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Functio
     let ident = inner.next().unwrap();
     assert_eq!(ident.as_rule(), Rule::identifier);
     let mut builder = FunctionBuilder::new(ident.as_str());
+    for attribute in attributes {
+        builder = builder.add_attribute(attribute);
+    }
     if is_const {
         builder = builder.set_constant();
     }
-    let next = inner.next().unwrap();
-    match next.as_rule() {
-        Rule::template_def => {
-            builder = builder.set_restriction(handle_template_res(next)?);
-            builder = handle_fn_params(inner.next().unwrap(), builder)?;
-            if let Some(return_ty) = inner.next() {
-                builder = builder.set_ret_ty(handle_type_expression(return_ty)?);
+    for item in inner {
+        match item.as_rule() {
+            Rule::template_def => {
+                builder = builder.set_restriction(handle_template_res(item)?);
             }
-        }
-        Rule::fn_params => {
-            builder = handle_fn_params(next, builder)?;
-            if let Some(s) = inner.next() {
-                builder = builder.set_ret_ty(handle_type_expression(s)?);
+            Rule::fn_params => {
+                builder = handle_fn_params(item, builder)?;
             }
+            Rule::type_expr => {
+                builder = builder.set_ret_ty(handle_type_expression(item)?);
+            }
+            un => unreachable!("unexpected function declaration item: {un:?}"),
         }
-        // return type
-        Rule::type_expr => {
-            builder = builder.set_ret_ty(handle_type_expression(next)?);
-        }
-        un => unreachable!("{next:?}: {un:?}"),
     }
 
     Ok(builder)
+}
+
+pub fn handle_attribute(pair: Pair<'_, Rule>) -> anyhow::Result<Attribute> {
+    assert_eq!(pair.as_rule(), Rule::attribute);
+    let source = crate::ast::SourceInfo::from_pest_span(pair.as_span());
+    let mut inner = pair.into_inner();
+    let name = handle_qualified_name(inner.next().unwrap())?;
+    let parameters = inner
+        .next()
+        .map(|parameters| {
+            debug_assert_eq!(parameters.as_rule(), Rule::call_params);
+            parameters
+                .into_inner()
+                .map(handle_expression)
+                .collect::<anyhow::Result<Vec<_>>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    Ok(Attribute::new(name, parameters, source))
 }
 
 pub fn handle_let_declaration<'a>(pair: Pair<'a, Rule>) -> anyhow::Result<Statement> {
@@ -424,6 +447,7 @@ pub fn handle_definition<'a>(
     let mut definition = match next.as_rule() {
         Rule::type_definition => handle_type_definitions(next),
         Rule::fn_definition => handle_fn_definitions(next),
+        Rule::fn_declaration => Ok(handle_fn_declaration(next)?.build_dec()),
         Rule::trait_definition => handle_trait_definitions(next),
         Rule::module_definition => handle_module_definition(next, namespace),
         un => unreachable!("{un:?}"),
@@ -1044,6 +1068,70 @@ mod test {
         let expected = Expression::literal(Literal::string("a\nb"));
         assert_eq!(parsed, expected);
 
+        Ok(())
+    }
+
+    #[test]
+    fn parses_attributes_on_functions_and_methods() -> anyhow::Result<()> {
+        let module = parse_module(
+            r#"
+            @inline()
+            @export("run", 2)
+            fn run() {}
+
+            inter Runnable {
+                @required("runtime")
+                fn execute(value: i32) -> i32;
+            }
+
+            methods Worker {
+                @cold()
+                fn stop() {}
+            }
+
+            extend Worker as Runnable {
+                @optimized(3)
+                fn execute(value: i32) -> i32 { return value; }
+            }
+            "#,
+        )?;
+
+        let DefinitionKind::FunctionDefinition(function) = &module.definitions[0].kind else {
+            panic!()
+        };
+        assert_eq!(function.decl.attributes.len(), 2);
+        assert_eq!(
+            function.decl.attributes[0].name,
+            QualifiedName::from("inline")
+        );
+        assert!(function.decl.attributes[0].parameters.is_empty());
+        assert_eq!(
+            function.decl.attributes[1].name,
+            QualifiedName::from("export")
+        );
+        assert_eq!(function.decl.attributes[1].parameters.len(), 2);
+
+        let DefinitionKind::Trait(trait_) = &module.definitions[1].kind else {
+            panic!()
+        };
+        assert_eq!(
+            trait_.functions["execute"].attributes[0].name,
+            QualifiedName::from("required")
+        );
+        let DefinitionKind::FunctionDefinition(method) = &module.impls[0].definitions[0].kind
+        else {
+            panic!()
+        };
+        assert_eq!(method.decl.attributes[0].name, QualifiedName::from("cold"));
+        let DefinitionKind::FunctionDefinition(implementation) =
+            &module.trait_impls[0].definitions[0].kind
+        else {
+            panic!()
+        };
+        assert_eq!(
+            implementation.decl.attributes[0].name,
+            QualifiedName::from("optimized")
+        );
         Ok(())
     }
 

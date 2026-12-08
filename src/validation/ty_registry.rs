@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    ast::{DefinitionKind, TraitImplementation, expressions::TraitCall, traits::Trait},
+    ast::{Attribute, DefinitionKind, TraitImplementation, expressions::TraitCall, traits::Trait},
     general::{
         naming::QualifiedName,
         types::{
@@ -12,11 +12,17 @@ use crate::{
     },
 };
 
+#[derive(Debug, Clone)]
+pub struct FunctionData {
+    pub ty: FunctionType,
+    pub attr: Vec<Attribute>,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct ImplData {
     pub pattern: QualifiedName,
     pub restrictions: TemplateRes,
-    pub methods: HashMap<String, FunctionType>,
+    pub methods: HashMap<String, FunctionData>,
     pub types: HashMap<String, TypeID>,
 }
 
@@ -139,9 +145,13 @@ impl TypeRegistry {
                 DefinitionKind::FunctionDefinition(func_def) => {
                     use crate::general::types::typeid::TypeIDKind;
                     if let TypeIDKind::Function(func_ty) = func_def.decl.into_type().kind {
-                        trait_data
-                            .methods
-                            .insert(def.name.get(0).get_ident().clone(), func_ty);
+                        trait_data.methods.insert(
+                            def.name.get(0).get_ident().clone(),
+                            FunctionData {
+                                ty: func_ty,
+                                attr: func_def.decl.attributes.clone(),
+                            },
+                        );
                     } else {
                         unreachable!()
                     }
@@ -188,7 +198,7 @@ impl TypeRegistry {
             'candidate: for (name, trait_data) in t_impl {
                 let method = &trait_data.methods[&call.method];
                 let mut substitutions = HashMap::new();
-                for (call_param, impl_param) in call.params.iter().zip(&method.params) {
+                for (call_param, impl_param) in call.params.iter().zip(&method.ty.params) {
                     let cparam = call_param.ret_ty.as_ref().unwrap();
                     let iparam = &impl_param.ty;
 
@@ -241,7 +251,7 @@ impl TypeRegistry {
                     // println!( "\tdiscarded: could not find impl_method for: {}", call.method);
                     continue;
                 };
-                if impl_method.params != trait_method.params {
+                if impl_method.ty.params != trait_method.params {
                     // println!( "\t\tdiscarded: trait method params & impl method params do not match");
                     // println!("\t\t\timpl: {:?}", impl_method.params);
                     // println!("\t\t\ttrait: {:?}", trait_method.params);
@@ -251,7 +261,7 @@ impl TypeRegistry {
                     continue;
                 }
                 let mut found = true;
-                for (param, exp) in impl_method.params.iter().zip(&call.params) {
+                for (param, exp) in impl_method.ty.params.iter().zip(&call.params) {
                     let ret_ty = exp.ret_ty.as_ref().unwrap();
                     if param.ty != *ret_ty {
                         found = false;
@@ -380,13 +390,19 @@ fn substitute_trait_data(data: &ImplData, substitutions: &HashMap<String, TypeID
             .iter()
             .map(|(name, function)| {
                 let ty = TypeID {
-                    kind: crate::general::types::typeid::TypeIDKind::Function(function.clone()),
+                    kind: crate::general::types::typeid::TypeIDKind::Function(function.ty.clone()),
                 }
                 .substitute_templates(substitutions);
-                let crate::general::types::typeid::TypeIDKind::Function(function) = ty.kind else {
+                let crate::general::types::typeid::TypeIDKind::Function(func) = ty.kind else {
                     unreachable!()
                 };
-                (name.clone(), function)
+                (
+                    name.clone(),
+                    FunctionData {
+                        ty: func,
+                        attr: function.attr.clone(),
+                    },
+                )
             })
             .collect(),
         types: data

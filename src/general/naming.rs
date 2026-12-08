@@ -46,7 +46,7 @@ impl Debug for QualifiedNameSegment {
             let template = self
                 .template_spec
                 .iter()
-                .map(|spec| format!("{spec:?}"))
+                .map(|spec| format!("{spec}"))
                 .collect::<Vec<_>>()
                 .join(", ");
             write!(f, "{}<{template}>", self.ident)

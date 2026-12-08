@@ -76,26 +76,72 @@ pub enum TypeIDKind {
 impl std::fmt::Display for TypeIDKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Template(TemplateID { name }) => write!(f, "{name}")?,
+            Self::Template(TemplateID { name }) => write!(f, "{name}"),
             Self::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Bit(prec))) => {
-                write!(f, "i{prec:?}")?
+                write!(f, "i{prec}")
             }
             Self::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Bit(prec))) => {
-                write!(f, "u{prec:?}")?
+                write!(f, "u{prec}")
             }
-            Self::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Size)) => write!(f, "isize")?,
-            Self::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Size)) => write!(f, "usize")?,
-            Self::Pointer(ty) => write!(f, "*const {}", ty.kind)?,
-            Self::MutablePointer(ty) => write!(f, "*mut {}", ty.kind)?,
-
-            Self::Reference(ty) => write!(f, "&{}", ty.kind)?,
-            Self::MutableReference(ty) => write!(f, "&mut {}", ty.kind)?,
-            Self::Associated(ty) => write!(f, "{}::{}", ty.owner, ty.member)?,
-            // too fucking lazyyy
-            other => write!(f, "{other:?}")?,
+            Self::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Size)) => write!(f, "isize"),
+            Self::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Size)) => write!(f, "usize"),
+            Self::Primitive(PrimitiveTypeID::Bool) => write!(f, "bool"),
+            Self::Primitive(PrimitiveTypeID::Float(prec)) => write!(f, "f{prec}"),
+            Self::Primitive(PrimitiveTypeID::Void) => write!(f, "void"),
+            Self::Pointer(ty) => write!(f, "*const {ty}"),
+            Self::MutablePointer(ty) => write!(f, "*mut {ty}"),
+            Self::Reference(ty) => write!(f, "&{ty}"),
+            Self::MutableReference(ty) => write!(f, "&mut {ty}"),
+            Self::Array(ty) => write!(f, "[{ty}]"),
+            Self::Struct(data) => write_members(f, "struct", &data.members),
+            Self::Union(data) => write_members(f, "union", &data.members),
+            Self::Function(function) => write_function(f, function),
+            Self::SelfT => write!(f, "Self"),
+            Self::Named(name) => write!(f, "{name}"),
+            Self::Associated(ty) => {
+                if let Some(trait_name) = &ty.trait_name {
+                    write!(f, "<{} as {}>::{}", ty.owner, trait_name, ty.member)
+                } else {
+                    write!(f, "{}::{}", ty.owner, ty.member)
+                }
+            }
         }
-        return Ok(());
     }
+}
+
+fn write_function(f: &mut std::fmt::Formatter<'_>, function: &FunctionType) -> std::fmt::Result {
+    write!(f, "fn(")?;
+    for (index, parameter) in function.params.iter().enumerate() {
+        if index != 0 {
+            write!(f, ", ")?;
+        }
+        if let Some(name) = &parameter.name {
+            write!(f, "{name}: ")?;
+        }
+        write!(f, "{}", parameter.ty)?;
+    }
+    if function.varidic {
+        if !function.params.is_empty() {
+            write!(f, ", ")?;
+        }
+        write!(f, "...")?;
+    }
+    write!(f, ") -> {}", function.ret_ty)
+}
+
+fn write_members(
+    f: &mut std::fmt::Formatter<'_>,
+    kind: &str,
+    members: &[(String, TypeID)],
+) -> std::fmt::Result {
+    write!(f, "{kind} {{")?;
+    for (index, (name, ty)) in members.iter().enumerate() {
+        if index != 0 {
+            write!(f, ", ")?;
+        }
+        write!(f, "{name}: {ty}")?;
+    }
+    write!(f, "}}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -168,14 +214,14 @@ impl TypeID {
 
     pub fn usize_() -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Size)),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Size)),
             ..TypeID::no_type()
         }
     }
 
     pub fn isize_() -> Self {
         Self {
-            kind: TypeIDKind::Primitive(PrimitiveTypeID::Uint(IntegerPrecision::Size)),
+            kind: TypeIDKind::Primitive(PrimitiveTypeID::Int(IntegerPrecision::Size)),
             ..TypeID::no_type()
         }
     }
@@ -642,6 +688,79 @@ impl From<QualifiedName> for TypeID {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_every_type_id_kind_as_source() {
+        let cases = [
+            (TypeID::int_p(8), "i8"),
+            (TypeID::uint_p(64), "u64"),
+            (TypeID::isize_(), "isize"),
+            (TypeID::usize_(), "usize"),
+            (TypeID::float_p(32), "f32"),
+            (TypeID::bool(), "bool"),
+            (TypeID::void(), "void"),
+            (TypeID::template("T".into()), "T"),
+            (TypeID::self_(), "Self"),
+            (TypeID::array(TypeID::int_p(16)), "[i16]"),
+            (TypeID::pointer(TypeID::bool()), "*const bool"),
+            (TypeID::mutable_pointer(TypeID::bool()), "*mut bool"),
+            (TypeID::reference(TypeID::bool()), "&bool"),
+            (TypeID::mutable_reference(TypeID::bool()), "&mut bool"),
+            (
+                TypeID::struct_t(vec![("value".into(), TypeID::int_p(32))]),
+                "struct {value: i32}",
+            ),
+            (
+                TypeID::union(vec![("value".into(), TypeID::float_p(64))]),
+                "union {value: f64}",
+            ),
+        ];
+
+        for (ty, expected) in cases {
+            assert_eq!(ty.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn formats_nested_named_function_and_associated_types() {
+        let mut vector = QualifiedName::from("collections::Vec");
+        vector.v.last_mut().unwrap().template_spec = vec![TypeID::int_p(32)];
+        let named = TypeID::named(vector);
+        assert_eq!(named.to_string(), "collections::Vec<i32>");
+
+        let function = TypeID::function(
+            vec![
+                Params {
+                    name: Some("items".into()),
+                    ty: TypeID::reference(named.clone()),
+                },
+                Params {
+                    name: None,
+                    ty: TypeID::usize_(),
+                },
+            ],
+            TypeID::bool(),
+            true,
+        );
+        assert_eq!(
+            function.to_string(),
+            "fn(items: &collections::Vec<i32>, usize, ...) -> bool"
+        );
+
+        assert_eq!(
+            TypeID::associated(TypeID::self_(), "Item", None).to_string(),
+            "Self::Item"
+        );
+        assert_eq!(
+            TypeID::associated(
+                named,
+                "Output",
+                Some(QualifiedName::from("core::traits::Add")),
+            )
+            .to_string(),
+            "<collections::Vec<i32> as core::traits::Add>::Output"
+        );
+    }
 
     #[test]
     fn type_pattern_matches_repeated_template_bindings() {

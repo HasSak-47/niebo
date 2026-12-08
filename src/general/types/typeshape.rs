@@ -2,6 +2,7 @@ use super::typeid::TypeID;
 use std::collections::{HashMap, HashSet};
 
 use crate::general::naming::QualifiedName;
+use std::fmt::Display;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrimitiveTypeShape {
@@ -77,6 +78,74 @@ pub enum TypeKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeShape {
     pub kind: TypeKind,
+}
+
+impl Display for TypeShape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.kind {
+            TypeKind::Primitive(PrimitiveTypeShape::Bool) => write!(f, "bool"),
+            TypeKind::Primitive(PrimitiveTypeShape::Int(prec)) => write!(f, "i{prec}"),
+            TypeKind::Primitive(PrimitiveTypeShape::Uint(prec)) => write!(f, "u{prec}"),
+            TypeKind::Primitive(PrimitiveTypeShape::Float(prec)) => write!(f, "f{prec}"),
+            TypeKind::Primitive(PrimitiveTypeShape::Void) => write!(f, "void"),
+            TypeKind::Struct(data) => write_shape_members(f, "struct", &data.members),
+            TypeKind::Union(data) => write_shape_members(f, "union", &data.members),
+            TypeKind::Variant(data) => write_shape_members(f, "variant", &data.members),
+            TypeKind::Array(ty) => write!(f, "[{ty}]"),
+            TypeKind::Pointer(ty) => write!(f, "*const {ty}"),
+            TypeKind::MutablePointer(ty) => write!(f, "*mut {ty}"),
+            TypeKind::Reference(ty) => write!(f, "&{ty}"),
+            TypeKind::MutableReference(ty) => write!(f, "&mut {ty}"),
+            TypeKind::Function(function) => {
+                write!(f, "fn(")?;
+                for (index, parameter) in function.params.iter().enumerate() {
+                    if index != 0 {
+                        write!(f, ", ")?;
+                    }
+                    if let Some(name) = &parameter.name {
+                        write!(f, "{name}: ")?;
+                    }
+                    write!(f, "{}", parameter.ty)?;
+                }
+                if function.varidic {
+                    if !function.params.is_empty() {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "...")?;
+                }
+                write!(f, ") -> {}", function.ret_ty)
+            }
+            TypeKind::Template(template) => {
+                write!(f, "template")?;
+                if !template.restrictions.is_empty() {
+                    write!(f, ": ")?;
+                    for (index, restriction) in template.restrictions.iter().enumerate() {
+                        if index != 0 {
+                            write!(f, " + ")?;
+                        }
+                        write!(f, "{restriction}")?;
+                    }
+                }
+                Ok(())
+            }
+            TypeKind::Alias(ty) => write!(f, "{ty}"),
+        }
+    }
+}
+
+fn write_shape_members(
+    f: &mut std::fmt::Formatter<'_>,
+    kind: &str,
+    members: &[(String, TypeID)],
+) -> std::fmt::Result {
+    write!(f, "{kind} {{")?;
+    for (index, (name, ty)) in members.iter().enumerate() {
+        if index != 0 {
+            write!(f, ", ")?;
+        }
+        write!(f, "{name}: {ty}")?;
+    }
+    write!(f, "}}")
 }
 
 impl TypeShape {

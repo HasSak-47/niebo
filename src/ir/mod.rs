@@ -1,9 +1,9 @@
+pub mod formatter;
 pub mod generator;
 
-use crate::general::{naming::QualifiedName, types::typeid::TypeID};
+use std::fmt::Display;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ValueID(pub usize);
+use crate::general::{naming::QualifiedName, types::typeid::TypeID};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SlotID(pub usize);
@@ -12,12 +12,36 @@ pub struct BlockID(pub usize);
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StringID(pub usize);
 
+impl Display for SlotID {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl Display for BlockID {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl Display for StringID {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 // All the IR emitted for one compilation unit.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Module {
     pub declarations: Vec<FunctionDeclaration>,
     pub functions: Vec<Function>,
     pub strings: Vec<Vec<u8>>,
+}
+
+impl Display for Module {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        crate::general::source_formatter::SourceFormatter::fmt_source(self, f, 0)
+    }
 }
 
 // A function signature, whether defined here or supplied externally.
@@ -32,21 +56,16 @@ pub struct FunctionDeclaration {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
     pub decl: FunctionDeclaration,
-    pub params: Vec<Parameter>,
+    /// Slots initialized by the caller, in declaration order.
+    pub params: Vec<SlotID>,
     pub slots: Vec<Slot>,
+    /// Source-level variables retained for diagnostics and debug information.
+    pub variables: Vec<SourceVariable>,
     pub blocks: Vec<BasicBlock>,
     pub entry: BlockID,
 }
 
-// Parameters are immutable values. Their IDs share the namespace used by
-// instruction results within their function.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Parameter {
-    pub id: ValueID,
-    pub ty: TypeID,
-}
-
-// Mutable local storage. Reading and writing it requires `Load` and `Store`.
+// Mutable storage for parameters, locals, and temporary expression results.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slot {
     pub id: SlotID,
@@ -55,17 +74,29 @@ pub struct Slot {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct SourceVariable {
+    pub name: String,
+    pub slot: SlotID,
+    pub ty: TypeID,
+    pub mutable: bool,
+    pub declared_in: BlockID,
+    pub parameter: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BasicBlock {
     pub id: BlockID,
+    /// Original label when one exists, otherwise a descriptive generated name.
+    pub name: Option<String>,
     pub instructions: Vec<Instruction>,
     pub terminator: Terminator,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Instruction {
-    // Evaluate an operation and bind its result to an immutable value ID.
-    Value {
-        result: ValueID,
+    // Evaluate an operation and write its result to mutable storage.
+    Assign {
+        destination: SlotID,
         ty: TypeID,
         operation: ValueKind,
     },
@@ -109,13 +140,13 @@ pub enum ValueKind {
 pub enum Place {
     Slot(SlotID),
     // A value containing an address, such as the result of `FieldAddress`.
-    Address(ValueID),
+    Address(SlotID),
 }
 
 // Constants are operands and do not need their own instructions.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
-    ID(ValueID),
+    Slot(SlotID),
     Integer {
         positive: bool,
         value: u128,
@@ -134,7 +165,7 @@ pub enum Value {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CallTarget {
     Direct(QualifiedName),
-    Indirect(ValueID),
+    Indirect(SlotID),
     Intrinsic(Intrinsic),
 }
 

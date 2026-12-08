@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use crate::ast::DefinitionKind;
 
 use super::{Definition, Implementation, Import, QualifiedName, TraitImplementation};
@@ -15,6 +17,12 @@ pub struct Module {
     pub definitions: Vec<Definition>,
     pub impls: Vec<Implementation>,
     pub trait_impls: Vec<TraitImplementation>,
+}
+
+impl Display for Module {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        crate::general::source_formatter::SourceFormatter::fmt_source(self, f, 0)
+    }
 }
 
 impl Module {

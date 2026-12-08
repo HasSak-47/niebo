@@ -1,4 +1,5 @@
 pub mod desugar;
+pub mod attributes;
 pub mod expressions;
 pub mod function;
 pub mod module;
@@ -19,11 +20,13 @@ use crate::general::{
     },
 };
 use function::*;
-use std::{ops::Range, path::PathBuf};
+use std::{fmt::Display, ops::Range, path::PathBuf};
 
 use expressions::Expression;
 
 use traits::Trait;
+
+pub use attributes::Attribute;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SourceInfo {
@@ -131,6 +134,12 @@ pub struct Definition {
     pub source: SourceInfo,
 }
 
+impl Display for Definition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        crate::general::source_formatter::SourceFormatter::fmt_source(self, f, 0)
+    }
+}
+
 impl Definition {
     pub fn module<S: Into<String>>(ident: S, module: Module) -> Self {
         return Self {
@@ -187,6 +196,16 @@ impl Definition {
 pub struct Import {
     pub c_import: bool,
     pub path: QualifiedName,
+}
+
+impl Display for Import {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.c_import {
+            write!(f, "header {}", self.path)
+        } else {
+            write!(f, "import {}", self.path)
+        }
+    }
 }
 
 impl Import {

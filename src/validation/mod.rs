@@ -662,7 +662,7 @@ impl Validator {
                     self.process_expression(exp)?;
                 }
                 self.ty_registry.determine_type_of_trait_call(call);
-                let ret_ty = *self
+                let method_data = self
                     .ty_registry
                     .type_data(&call.self_)
                     .trait_data(&call.trait_name)
@@ -670,9 +670,21 @@ impl Validator {
                     .methods
                     .get(&call.method)
                     .unwrap()
-                    .ret_ty
                     .clone();
-                ret_ty
+                // shitty noop bullshit lmao
+                if method_data
+                    .attr
+                    .iter()
+                    .find(|a| a.name == QualifiedName::from("noop"))
+                    .is_some()
+                {
+                    let new_exp = call.params[0].clone();
+                    *exp = new_exp;
+                    exp.ret_ty.clone().unwrap()
+                } else {
+                    let ret_ty = *method_data.ty.ret_ty.clone();
+                    ret_ty
+                }
             }
 
             EK::MemberAccess(access) => {
@@ -914,6 +926,7 @@ mod tests {
             functions: HashMap::from([(
                 "convert".into(),
                 FunctionDeclaration {
+                    attributes: vec![],
                     constant: false,
                     varidic: false,
                     return_ty: Some(named_t.clone()),

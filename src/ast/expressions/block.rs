@@ -32,6 +32,6 @@ impl Block {
 
 impl Display for Block {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{{ {:?} }}", self.statements)
+        crate::general::source_formatter::SourceFormatter::fmt_source(self, f, 0)
     }
 }

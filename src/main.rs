@@ -47,10 +47,13 @@ fn main() -> anyhow::Result<()> {
     };
     crate::ast::desugar::project(&mut project);
 
-    let mut v = Validator::new();
+    let v = Validator::new();
     let clang = Clang::new().unwrap();
     let mut c_cache = CCache::new(&clang)?;
     let generator = v.process_project(project, &mut c_cache)?;
+    // println!("{}", generator.project.root_module);
+    let ir = generator.generate()?;
+    println!("{}", ir);
 
     // compile(project, cli.out)?;
 

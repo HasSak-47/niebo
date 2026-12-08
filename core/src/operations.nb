@@ -566,5 +566,6 @@ extend<T> *mut T as Index<i32>{
 
 extend<T> &T as Deref {
     type Output = T;
+    @noop()
     fn deref(self: &T) -> &T { return self; }
 }
