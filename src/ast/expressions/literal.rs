@@ -22,7 +22,13 @@ pub struct Literal {
 
 impl Display for Literal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.data)
+        if let LiteralInfo::String = self.info {
+            write!(f, "{:?}", self.data)?;
+        } else {
+            write!(f, "{:?}", self.data)?;
+        }
+
+        return Ok(());
     }
 }
 

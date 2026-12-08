@@ -3,9 +3,13 @@ use super::{
     CallTarget, Function, Instruction, Intrinsic, Place, SlotID, StringID, Terminator, TypeID,
     Value, ValueKind,
 };
-use crate::general::types::{
-    IntegerPrecision,
-    typeid::{PrimitiveTypeID, TypeIDKind},
+use crate::{
+    general::types::{
+        IntegerPrecision,
+        typeid::{PrimitiveTypeID, TypeIDKind},
+        typeshape::{PrimitiveTypeShape, TypeKind},
+    },
+    validation::ty_registry::TypeRegistry,
 };
 use anyhow::{Context as _, Result};
 use inkwell::{
@@ -19,10 +23,14 @@ use std::{collections::HashMap, num::NonZeroU32};
 
 pub struct Lowerer<'ctx> {
     pub context: &'ctx Context,
+    pub type_registry: &'ctx TypeRegistry,
 }
 impl<'ctx> Lowerer<'ctx> {
-    pub fn new(context: &'ctx Context) -> Self {
-        Self { context }
+    pub fn new(context: &'ctx Context, type_registry: &'ctx TypeRegistry) -> Self {
+        Self {
+            context,
+            type_registry,
+        }
     }
     pub fn lower_module(&self, input: &super::Module) -> Result<Module<'ctx>> {
         let module = self.context.create_module("niebo");
@@ -83,6 +91,9 @@ impl<'ctx> Lowerer<'ctx> {
     }
 
     fn llvm_type(&self, t: &TypeID) -> Result<BasicTypeEnum<'ctx>> {
+        if matches!(t.kind, TypeIDKind::Named(_)) {
+            return self.llvm_shape(&self.type_registry.type_data(t).shape);
+        }
         // god I hate llvm
         Ok(match &t.kind {
             TypeIDKind::Primitive(PrimitiveTypeID::Bool) => self.context.bool_type().into(),
@@ -115,6 +126,47 @@ impl<'ctx> Lowerer<'ctx> {
                     false,
                 )
                 .into(),
+            _ => self.context.i8_type().into(),
+        })
+    }
+
+    fn llvm_shape(
+        &self,
+        shape: &crate::general::types::typeshape::TypeShape,
+    ) -> Result<BasicTypeEnum<'ctx>> {
+        Ok(match &shape.kind {
+            TypeKind::Primitive(PrimitiveTypeShape::Bool) => self.context.bool_type().into(),
+            TypeKind::Primitive(PrimitiveTypeShape::Int(IntegerPrecision::Bit(n)))
+            | TypeKind::Primitive(PrimitiveTypeShape::Uint(IntegerPrecision::Bit(n))) => self
+                .context
+                .custom_width_int_type(NonZeroU32::new(*n as u32).context("zero integer width")?)
+                .map_err(|e| anyhow::anyhow!(e))?
+                .into(),
+            TypeKind::Primitive(PrimitiveTypeShape::Int(IntegerPrecision::Size))
+            | TypeKind::Primitive(PrimitiveTypeShape::Uint(IntegerPrecision::Size)) => {
+                self.context.i64_type().into()
+            }
+            TypeKind::Primitive(PrimitiveTypeShape::Float(32)) => self.context.f32_type().into(),
+            TypeKind::Primitive(PrimitiveTypeShape::Float(_)) => self.context.f64_type().into(),
+            TypeKind::Primitive(PrimitiveTypeShape::Void) => self.context.i8_type().into(),
+            TypeKind::Struct(structure) => self
+                .context
+                .struct_type(
+                    &structure
+                        .members
+                        .iter()
+                        .map(|(_, t)| self.llvm_type(t))
+                        .collect::<Result<Vec<_>>>()?,
+                    false,
+                )
+                .into(),
+            TypeKind::Alias(t) => self.llvm_type(t)?,
+            TypeKind::Pointer(_)
+            | TypeKind::MutablePointer(_)
+            | TypeKind::Reference(_)
+            | TypeKind::MutableReference(_) => {
+                self.context.ptr_type(AddressSpace::default()).into()
+            }
             _ => self.context.i8_type().into(),
         })
     }
@@ -162,7 +214,15 @@ impl<'ctx> Lowerer<'ctx> {
             for x in &bb.instructions {
                 self.instruction(&b, x, &slots, funcs, strings)?;
             }
-            self.terminator(&b, &bb.terminator, &bs, &slots, &ir.decl.return_type, funcs, strings)?;
+            self.terminator(
+                &b,
+                &bb.terminator,
+                &bs,
+                &slots,
+                &ir.decl.return_type,
+                funcs,
+                strings,
+            )?;
             if bs[i].get_terminator().is_none() {
                 b.build_unreachable()?;
             }
@@ -180,14 +240,20 @@ impl<'ctx> Lowerer<'ctx> {
     ) -> Result<()> {
         match i {
             Instruction::Store { destination, value } => {
-                b.build_store(self.place(b, destination, s)?, self.value(b, value, s, f, strings)?)?;
+                b.build_store(
+                    self.place(b, destination, s)?,
+                    self.value(b, value, s, f, strings)?,
+                )?;
             }
             Instruction::Assign {
                 destination,
                 ty,
                 operation,
             } => {
-                b.build_store(s[destination].0, self.operation(b, ty, operation, s, f, strings)?)?;
+                b.build_store(
+                    s[destination].0,
+                    self.operation(b, ty, operation, s, f, strings)?,
+                )?;
             }
         }
         Ok(())
@@ -207,35 +273,53 @@ impl<'ctx> Lowerer<'ctx> {
                 Ok(b.build_load(self.llvm_type(ty)?, self.place(b, p, s)?, "load")?)
             }
             ValueKind::AddressOf(p) => Ok(self.place(b, p, s)?.into()),
-            ValueKind::Cast { value, target } => self.cast(b, self.value(b, value, s, f, strings)?, target),
+            ValueKind::Cast { value, target } => {
+                self.cast(b, self.value(b, value, s, f, strings)?, target)
+            }
             ValueKind::Aggregate { members, .. } => {
                 let lt = self.llvm_type(ty)?;
                 if !matches!(lt, BasicTypeEnum::StructType(_)) {
-                    return Ok(self.zero(ty));
+                    todo!()
                 }
                 let st = lt.into_struct_type();
                 let mut v = st.get_undef();
                 for (n, m) in members.iter().enumerate() {
                     v = b
-                        .build_insert_value(v, self.value(b, m, s, f, strings)?, n as u32, "member")?
+                        .build_insert_value(
+                            v,
+                            self.value(b, m, s, f, strings)?,
+                            n as u32,
+                            "member",
+                        )?
                         .into_struct_value();
                 }
                 Ok(v.into())
             }
-            ValueKind::FieldAddress { .. } | ValueKind::IndexAddress { .. } => {
-                if let TypeIDKind::Pointer(i)
-                | TypeIDKind::MutablePointer(i)
-                | TypeIDKind::Reference(i)
-                | TypeIDKind::MutableReference(i) = &ty.kind
-                {
-                    Ok(b.build_alloca(self.llvm_type(i)?, "address")?.into())
-                } else {
-                    Ok(self
-                        .context
-                        .ptr_type(AddressSpace::default())
-                        .const_null()
-                        .into())
-                }
+            ValueKind::FieldAddress { base, field } => {
+                let base_ty = self.place_type(base, s)?;
+                let structure = match self.llvm_type(&base_ty)? {
+                    BasicTypeEnum::StructType(structure) => structure,
+                    _ => anyhow::bail!("field address base is not a struct: {base_ty:?}"),
+                };
+                Ok(b.build_struct_gep(
+                    structure,
+                    self.place(b, base, s)?,
+                    *field as u32,
+                    "field.address",
+                )?
+                .into())
+            }
+            ValueKind::IndexAddress { base, index } => {
+                let ptr = self.place(b, base, s)?;
+                let index = self.value(b, index, s, f, strings)?.into_int_value();
+                let element = match &ty.kind {
+                    TypeIDKind::Pointer(i)
+                    | TypeIDKind::MutablePointer(i)
+                    | TypeIDKind::Reference(i)
+                    | TypeIDKind::MutableReference(i) => self.llvm_type(i)?,
+                    _ => anyhow::bail!("index address does not produce a pointer: {ty}"),
+                };
+                Ok(unsafe { b.build_gep(element, ptr, &[index], "index.address")? }.into())
             }
             ValueKind::Call { target, arguments } => {
                 let vals = arguments
@@ -245,21 +329,39 @@ impl<'ctx> Lowerer<'ctx> {
                 if let CallTarget::Intrinsic(x) = target {
                     return self.intrinsic(b, x, &vals, ty);
                 }
-                let args = vals
-                    .iter()
-                    .map(|v| (*v).into())
-                    .collect::<Vec<BasicMetadataValueEnum>>();
                 let c = match target {
                     CallTarget::Direct(n) => match f.get(&n.to_string()) {
                         Some(c) => *c,
-                        None => return Ok(self.zero(ty)),
+                        None => unreachable!(),
                     },
-                    _ => return Ok(self.zero(ty)),
+                    _ => unreachable!(),
                 };
+                //  variadic arguments must be promoted lol
+                //  for some fuckass reason
+                let fixed_args = c.get_type().get_param_types().len();
+                let args = vals
+                    .iter()
+                    .enumerate()
+                    .map(|(index, value)| {
+                        if c.get_type().is_var_arg()
+                            && index >= fixed_args
+                            && let BasicValueEnum::FloatValue(float) = value
+                            && float.get_type() == self.context.f32_type()
+                        {
+                            let promoted = b.build_float_ext(
+                                *float,
+                                self.context.f64_type(),
+                                "vararg.promote",
+                            )?;
+                            return Ok::<BasicMetadataValueEnum, anyhow::Error>(promoted.into());
+                        }
+                        Ok::<BasicMetadataValueEnum, anyhow::Error>((*value).into())
+                    })
+                    .collect::<Result<Vec<BasicMetadataValueEnum>>>()?;
                 Ok(b.build_call(c, &args, "call")?
                     .try_as_basic_value()
                     .basic()
-                    .unwrap_or_else(|| self.zero(ty)))
+                    .unwrap())
             }
         }
     }
@@ -273,15 +375,30 @@ impl<'ctx> Lowerer<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>> {
         let x = a.first().copied().context("intrinsic has no operands")?;
         let y = a.get(1).copied();
-        if matches!(i, Intrinsic::Copy) {
-            return Ok(x);
+        match i {
+            Intrinsic::PrimitiveCoercion(target) => return self.primitive_coercion(b, x, target),
+            Intrinsic::PointerCast(_) | Intrinsic::Copy => return Ok(x),
+            Intrinsic::IndexPointer => {
+                let ptr = a
+                    .first()
+                    .context("index.ptr has no pointer operand")?
+                    .into_pointer_value();
+                let idx = a
+                    .get(1)
+                    .context("index.ptr has no index operand")?
+                    .into_int_value();
+                let element = match &ty.kind {
+                    TypeIDKind::Pointer(i)
+                    | TypeIDKind::MutablePointer(i)
+                    | TypeIDKind::Reference(i)
+                    | TypeIDKind::MutableReference(i) => self.llvm_type(i)?,
+                    _ => anyhow::bail!("index.ptr does not produce a pointer: {ty}"),
+                };
+                return Ok(unsafe { b.build_gep(element, ptr, &[idx], "index.ptr")? }.into());
+            }
+            _ => {}
         }
-        if matches!(
-            i,
-            Intrinsic::PrimitiveCoercion(_) | Intrinsic::PointerCast(_) | Intrinsic::IndexPointer
-        ) {
-            return Ok(x);
-        }
+
         if let BasicValueEnum::FloatValue(xf) = x {
             if matches!(i, Intrinsic::Negate) {
                 return Ok(b.build_float_neg(xf, "neg")?.into());
@@ -302,41 +419,103 @@ impl<'ctx> Lowerer<'ctx> {
                     .build_float_compare(FloatPredicate::OGT, xf, yf, "gt")?
                     .into(),
                 Intrinsic::Copy => x,
-                _ => self.zero(ty),
+                Intrinsic::NotEqual => b
+                    .build_float_compare(FloatPredicate::ONE, xf, yf, "ne")?
+                    .into(),
+                Intrinsic::LessThanOrEqual => b
+                    .build_float_compare(FloatPredicate::ULE, xf, yf, "lq")?
+                    .into(),
+                Intrinsic::GreaterThanOrEqual => b
+                    .build_float_compare(FloatPredicate::UGE, xf, yf, "gq")?
+                    .into(),
+                td => todo!("{td:?}"),
             });
         }
-        if !matches!(x, BasicValueEnum::IntValue(_)) {
-            return Ok(self.zero(ty));
+
+        if let BasicValueEnum::IntValue(xi) = x {
+            let yi = || y.context("missing operand").map(|v| v.into_int_value());
+            return Ok(match i {
+                Intrinsic::Add => b.build_int_add(xi, yi()?, "add")?.into(),
+                Intrinsic::Subtract => b.build_int_sub(xi, yi()?, "sub")?.into(),
+                Intrinsic::Multiply => b.build_int_mul(xi, yi()?, "mul")?.into(),
+                Intrinsic::Divide => b.build_int_signed_div(xi, yi()?, "div")?.into(),
+                Intrinsic::Remainder => b.build_int_signed_rem(xi, yi()?, "rem")?.into(),
+                Intrinsic::Equal => b
+                    .build_int_compare(IntPredicate::EQ, xi, yi()?, "eq")?
+                    .into(),
+                Intrinsic::NotEqual => b
+                    .build_int_compare(IntPredicate::NE, xi, yi()?, "ne")?
+                    .into(),
+                Intrinsic::LessThan => b
+                    .build_int_compare(IntPredicate::SLT, xi, yi()?, "lt")?
+                    .into(),
+                Intrinsic::LessThanOrEqual => b
+                    .build_int_compare(IntPredicate::SLE, xi, yi()?, "le")?
+                    .into(),
+                Intrinsic::GreaterThan => b
+                    .build_int_compare(IntPredicate::SGT, xi, yi()?, "gt")?
+                    .into(),
+                Intrinsic::GreaterThanOrEqual => b
+                    .build_int_compare(IntPredicate::SGE, xi, yi()?, "ge")?
+                    .into(),
+                Intrinsic::Negate => b.build_int_neg(xi, "neg")?.into(),
+                Intrinsic::Copy => x,
+                td => todo!("{td:?}"),
+            });
         }
-        let xi = x.into_int_value();
-        let yi = || y.context("missing operand").map(|v| v.into_int_value());
-        Ok(match i {
-            Intrinsic::Add => b.build_int_add(xi, yi()?, "add")?.into(),
-            Intrinsic::Subtract => b.build_int_sub(xi, yi()?, "sub")?.into(),
-            Intrinsic::Multiply => b.build_int_mul(xi, yi()?, "mul")?.into(),
-            Intrinsic::Divide => b.build_int_signed_div(xi, yi()?, "div")?.into(),
-            Intrinsic::Remainder => b.build_int_signed_rem(xi, yi()?, "rem")?.into(),
-            Intrinsic::Equal => b
-                .build_int_compare(IntPredicate::EQ, xi, yi()?, "eq")?
-                .into(),
-            Intrinsic::NotEqual => b
-                .build_int_compare(IntPredicate::NE, xi, yi()?, "ne")?
-                .into(),
-            Intrinsic::LessThan => b
-                .build_int_compare(IntPredicate::SLT, xi, yi()?, "lt")?
-                .into(),
-            Intrinsic::LessThanOrEqual => b
-                .build_int_compare(IntPredicate::SLE, xi, yi()?, "le")?
-                .into(),
-            Intrinsic::GreaterThan => b
-                .build_int_compare(IntPredicate::SGT, xi, yi()?, "gt")?
-                .into(),
-            Intrinsic::GreaterThanOrEqual => b
-                .build_int_compare(IntPredicate::SGE, xi, yi()?, "ge")?
-                .into(),
-            Intrinsic::Negate => b.build_int_neg(xi, "neg")?.into(),
-            Intrinsic::Copy => x,
-            _ => self.zero(ty),
+
+        if let BasicValueEnum::PointerValue(xp) = x {
+            let yp = || y.context("missing operand").map(|v| v.into_pointer_value());
+            return Ok(match i {
+                Intrinsic::Equal => b
+                    .build_int_compare(IntPredicate::EQ, xp, yp()?, "eq")?
+                    .into(),
+                Intrinsic::NotEqual => b
+                    .build_int_compare(IntPredicate::NE, xp, yp()?, "ne")?
+                    .into(),
+                Intrinsic::LessThan => b
+                    .build_int_compare(IntPredicate::SLT, xp, yp()?, "lt")?
+                    .into(),
+                Intrinsic::LessThanOrEqual => b
+                    .build_int_compare(IntPredicate::SLE, xp, yp()?, "le")?
+                    .into(),
+                Intrinsic::GreaterThan => b
+                    .build_int_compare(IntPredicate::SGT, xp, yp()?, "gt")?
+                    .into(),
+                Intrinsic::GreaterThanOrEqual => b
+                    .build_int_compare(IntPredicate::SGE, xp, yp()?, "ge")?
+                    .into(),
+                Intrinsic::Negate => b.build_int_neg(xp, "neg")?.into(),
+                Intrinsic::Copy => x,
+                td => todo!("{td:?}"),
+            });
+        }
+
+        todo!("{i} {x:?}")
+    }
+
+    fn primitive_coercion(
+        &self,
+        b: &inkwell::builder::Builder<'ctx>,
+        value: BasicValueEnum<'ctx>,
+        target: &TypeID,
+    ) -> Result<BasicValueEnum<'ctx>> {
+        let target_type = self.llvm_type(target)?;
+        Ok(match (value, target_type) {
+            (BasicValueEnum::IntValue(value), BasicTypeEnum::IntType(target)) => {
+                b.build_int_cast(value, target, "coerce")?.into()
+            }
+            (BasicValueEnum::IntValue(value), BasicTypeEnum::FloatType(target)) => {
+                b.build_signed_int_to_float(value, target, "coerce")?.into()
+            }
+            (BasicValueEnum::FloatValue(value), BasicTypeEnum::IntType(target)) => {
+                b.build_float_to_signed_int(value, target, "coerce")?.into()
+            }
+            (BasicValueEnum::FloatValue(value), BasicTypeEnum::FloatType(target)) => {
+                b.build_float_cast(value, target, "coerce")?.into()
+            }
+            (BasicValueEnum::PointerValue(value), BasicTypeEnum::PointerType(_)) => value.into(),
+            (_, _) => anyhow::bail!("unsupported primitive coercion to {target_type:?}"),
         })
     }
 
@@ -358,7 +537,7 @@ impl<'ctx> Lowerer<'ctx> {
             (BasicValueEnum::FloatValue(a), BasicTypeEnum::FloatType(bt)) => {
                 b.build_float_cast(a, bt, "cast")?.into()
             }
-            (_, _) => self.zero(t),
+            (_, _) => todo!(),
         })
     }
 
@@ -370,20 +549,26 @@ impl<'ctx> Lowerer<'ctx> {
         f: &HashMap<String, FunctionValue<'ctx>>,
         strings: &HashMap<StringID, (PointerValue<'ctx>, ArrayType<'ctx>)>,
     ) -> Result<BasicValueEnum<'ctx>> {
-        Ok(match v {
+        return Ok(match v {
             Value::Slot(i) => b.build_load(self.llvm_type(&s[i].1)?, s[i].0, "value")?,
             Value::Integer { value, ty, .. } => self
                 .llvm_type(ty)?
                 .into_int_type()
                 .const_int(*value as u64, false)
                 .into(),
-            Value::Float { value, ty } => self
-                .llvm_type(ty)?
-                .into_float_type()
-                .const_float(*value)
-                .into(),
+            Value::Float { value, ty } => {
+                println!("{value} {ty}");
+                self.llvm_type(ty)?
+                    .into_float_type()
+                    .const_float(*value)
+                    .into()
+            }
             Value::Bool(x) => self.context.bool_type().const_int(*x as u64, false).into(),
-            Value::Null(_) => self.context.ptr_type(AddressSpace::default()).const_null().into(),
+            Value::Null(_) => self
+                .context
+                .ptr_type(AddressSpace::default())
+                .const_null()
+                .into(),
             Value::String(id) => {
                 let (global, array) = strings.get(id).context("missing string constant")?;
                 let zero = self.context.i32_type().const_zero();
@@ -395,7 +580,7 @@ impl<'ctx> Lowerer<'ctx> {
                 .as_global_value()
                 .as_pointer_value()
                 .into(),
-        })
+        });
     }
 
     fn place(
@@ -413,6 +598,23 @@ impl<'ctx> Lowerer<'ctx> {
                     "address",
                 )?
                 .into_pointer_value()),
+        }
+    }
+
+    fn place_type(
+        &self,
+        p: &Place,
+        s: &HashMap<SlotID, (PointerValue<'ctx>, TypeID)>,
+    ) -> Result<TypeID> {
+        match p {
+            Place::Slot(i) => Ok(s[i].1.clone()),
+            Place::Address(i) => match &s[i].1.kind {
+                TypeIDKind::Pointer(t)
+                | TypeIDKind::MutablePointer(t)
+                | TypeIDKind::Reference(t)
+                | TypeIDKind::MutableReference(t) => Ok((**t).clone()),
+                other => anyhow::bail!("address place has non-pointer type: {other:?}"),
+            },
         }
     }
 
@@ -444,15 +646,6 @@ impl<'ctx> Lowerer<'ctx> {
                     b.build_return(Some(&x))?;
                 } else if matches!(ret.kind, TypeIDKind::Primitive(PrimitiveTypeID::Void)) {
                     b.build_return(None)?;
-                } else {
-                    // A bare `return;` is accepted by the front-end (and is
-                    // commonly used for an early exit from `main`).  It must
-                    // still terminate the LLVM function; leaving the block
-                    // unterminated causes the fallback `unreachable` to be
-                    // emitted and can make control-flow appear to fall into a
-                    // later block.  Use the type's zero value as its return.
-                    let zero = self.zero(ret);
-                    b.build_return(Some(&zero))?;
                 }
             }
             Terminator::Unreachable => {
@@ -460,11 +653,5 @@ impl<'ctx> Lowerer<'ctx> {
             }
         }
         Ok(())
-    }
-
-    fn zero(&self, t: &TypeID) -> BasicValueEnum<'ctx> {
-        self.llvm_type(t)
-            .map(|x| x.const_zero())
-            .unwrap_or_else(|_| self.context.i8_type().const_zero().into())
     }
 }

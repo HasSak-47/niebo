@@ -68,7 +68,7 @@ fn main() -> anyhow::Result<()> {
     fs::write(&ir_path, ir.to_string())?;
 
     let context = Context::create();
-    let lowerer = crate::ir::lowerer::Lowerer::new(&context);
+    let lowerer = crate::ir::lowerer::Lowerer::new(&context, &generator.ty_registry);
     let module = lowerer.lower_module(&ir)?;
 
     let text = module.print_to_string().to_string();

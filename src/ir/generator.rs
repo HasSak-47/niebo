@@ -33,7 +33,7 @@ pub struct IRGenerator {
 
 impl IRGenerator {
     /// Consumes a validated project and returns its IR.
-    pub fn generate(self) -> Result<ir::Module> {
+    pub fn generate(&self) -> Result<ir::Module> {
         let mut ir = ir::Module::default();
         // Header declarations are registered in `Scope` by the validator and
         // are not part of the source module's definitions.  Preserve them in
@@ -117,7 +117,13 @@ fn collect(
                         let path =
                             substitute_trait_path(&implementation.trait_path, &data.specialize);
                         collect_trait_impl_definition(
-                            &path, &target, &data.specialize, def, registry, output, bodies,
+                            &path,
+                            &target,
+                            &data.specialize,
+                            def,
+                            registry,
+                            output,
+                            bodies,
                         )?;
                         specialized = true;
                     }
@@ -183,7 +189,10 @@ fn collect_trait_impl_definition(
     Ok(())
 }
 
-fn specialize_block(block: &mut crate::ast::expressions::block::Block, substitutions: &HashMap<String, TypeID>) {
+fn specialize_block(
+    block: &mut crate::ast::expressions::block::Block,
+    substitutions: &HashMap<String, TypeID>,
+) {
     for statement in &mut block.statements {
         match &mut statement.kind {
             crate::ast::statements::StatementKind::Expression(expression)
@@ -196,7 +205,10 @@ fn specialize_block(block: &mut crate::ast::expressions::block::Block, substitut
     }
 }
 
-fn specialize_expression(expression: &mut crate::ast::expressions::Expression, substitutions: &HashMap<String, TypeID>) {
+fn specialize_expression(
+    expression: &mut crate::ast::expressions::Expression,
+    substitutions: &HashMap<String, TypeID>,
+) {
     if let Some(ty) = &mut expression.ret_ty {
         *ty = ty.substitute_templates(substitutions);
     }
@@ -206,7 +218,8 @@ fn specialize_expression(expression: &mut crate::ast::expressions::Expression, s
             specialize_expression(parameter, substitutions);
         }
     }
-    if let crate::ast::expressions::ExpressionKind::Intrinsic(intrinsic) = expression.kind.as_mut() {
+    if let crate::ast::expressions::ExpressionKind::Intrinsic(intrinsic) = expression.kind.as_mut()
+    {
         for parameter in &mut intrinsic.parameters {
             specialize_expression(parameter, substitutions);
         }
@@ -577,10 +590,29 @@ impl<'a> FunctionLowerer<'a> {
                 self.emit(ty(expression)?, ValueKind::AddressOf(place))
             }
             ExpressionKind::StructInit(init) => {
-                let members = init
-                    .params
+                let fields = match &self.registry.type_data(&init.id).shape.kind {
+                    TypeKind::Struct(structure) => structure
+                        .members
+                        .iter()
+                        .map(|(name, _)| name.clone())
+                        .collect::<Vec<_>>(),
+                    other => bail!(
+                        "cannot initialize non-struct type `{}` ({other:?})",
+                        init.id
+                    ),
+                };
+                let members = fields
                     .iter()
-                    .map(|(_, e)| self.value(e))
+                    .map(|field| {
+                        let (_, expression) = init
+                            .params
+                            .iter()
+                            .find(|(name, _)| name == field)
+                            .with_context(|| {
+                                format!("missing field `{field}` in `{}` initializer", init.id)
+                            })?;
+                        self.value(expression)
+                    })
                     .collect::<Result<_>>()?;
                 self.emit(
                     init.id.clone(),

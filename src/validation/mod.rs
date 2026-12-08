@@ -179,6 +179,37 @@ pub struct Validator {
 }
 
 impl Validator {
+    fn resolve_symbol_name(&self, name: &QualifiedName) -> anyhow::Result<QualifiedName> {
+        if self.scope.get_symbol_ty(name).is_ok() {
+            return Ok(name.clone());
+        }
+
+        let mut namespace = self.current_namespace.clone();
+        loop {
+            let mut candidate = namespace.clone();
+            candidate.v.extend(name.v.iter().cloned());
+            if self.scope.get_symbol_ty(&candidate).is_ok() {
+                return Ok(candidate);
+            }
+            if namespace.len() == 0 {
+                break;
+            }
+            namespace.pop();
+        }
+
+        let matches: Vec<_> = self
+            .current_imports
+            .iter()
+            .filter(|import| import.last() == name.last())
+            .filter(|import| self.scope.get_symbol_ty(import).is_ok())
+            .cloned()
+            .collect();
+        match matches.as_slice() {
+            [resolved] => Ok(resolved.clone()),
+            _ => anyhow::bail!("cannot resolve symbol `{name}` from namespace `{}`", self.current_namespace),
+        }
+    }
+
     fn resolve_type_name(&self, name: &QualifiedName) -> anyhow::Result<QualifiedName> {
         if self
             .ty_registry
@@ -546,6 +577,11 @@ impl Validator {
             EK::Literal(lit) => {
                 use crate::ast::expressions::literal::LiteralInfo as LI;
                 match lit.info {
+                    // The parser currently represents all numeric tokens as
+                    // `Integer`; preserve the type of decimal literals here
+                    // so the IR does not contain a float value with an i32
+                    // type (for example, `0.` in a struct initializer).
+                    LI::Integer { .. } if lit.data.contains('.') => TypeID::float(),
                     LI::Integer { .. } => TypeID::int(),
                     LI::String => TypeID::pointer(TypeID::uint_p(8)),
                     LI::Float { .. } => TypeID::float(),
@@ -553,23 +589,10 @@ impl Validator {
                 }
             }
             EK::Identifier(id) => {
-                if let Ok(ty) = self.scope.get_symbol_ty(id) {
-                    ty
-                    // if it cannot be found as a symbol it must be a trait definition + method
-                    // no it may not lmao
-                } else {
-                    let mut curr = self.current_namespace.clone();
-                    let mut id_2 = id.clone();
-                    curr.concat(&mut id_2);
-
-                    if let Ok(ty) = self.scope.get_symbol_ty(&curr) {
-                        ty
-                    } else {
-                        println!("'{curr}' vs '{id}'");
-                        println!("{:?}", self.scope.global.keys());
-                        unreachable!()
-                    }
-                }
+                let resolved = self.resolve_symbol_name(id)?;
+                let ty = self.scope.get_symbol_ty(&resolved)?;
+                *id = resolved;
+                ty
             }
             EK::StructInit(init) => {
                 for param in &mut init.params {
