@@ -13,7 +13,7 @@ Niebo is intended as a systems language with explicit types, compiled native out
 ```niebo
 header stdio::printf;
 
-func main() -> testType {
+fn main() -> i32 {
     let mut i : i32 = 0;
     while i < 10 {
         printf("%d\n", i);
@@ -44,9 +44,20 @@ cargo run -- ./test/src/main.nb --mode script --out out.o
 
 In both cases, `PATH` is the input path, `--mode` selects whether that path is interpreted as a project or a single script, and `--out` chooses the backend output path.
 
-## Output
+## Lowering
 
-The backend currently writes LLVM-generated output to the path you provide. In practice, the pipeline is structured around LLVM IR generation followed by native object emission.
+The backend lowers the validated slot IR to LLVM IR. The lowerer keeps the validation `TypeRegistry` so named types can be resolved to their full shapes before LLVM types and member layouts are created.
+
+The current lowering path includes:
+
+- struct aggregates and named struct member access;
+- writable member addresses for assignments such as `data.field = value`;
+- raw-pointer indexing through typed LLVM `getelementptr` instructions;
+- integer and floating-point arithmetic and comparisons;
+- numeric coercions such as `@into<f32>(value)`;
+- direct calls, C declarations, and C variadic calls, including the required `float`-to-`double` promotion for variadic arguments.
+
+The compiler currently writes generated `.proc.nb`, `.ir`, and `.ll` files when the output path is a directory. Native object generation and broader language support remain in progress.
 
 ## Tech Stack
 
@@ -62,6 +73,6 @@ The project is built primarily
 
 ## Status
 
-The parser and AST already describe more of that surface than the backend fully lowers today. In practice, the implemented subset is smaller but real: functions, blocks, local variables, integer and string literals, arithmetic and comparison expressions, assignments, `while` loops, direct calls, and C-style imports are all present in the current pipeline.
+The parser and AST describe more of the language than the backend fully lowers today. The implemented subset includes functions, blocks, local variables, integer and floating-point literals, arithmetic and comparison expressions, assignments, `while` loops, struct values and member access, pointer indexing, direct calls, numeric coercions, and C-style imports.
 
 Niebo is in active development. The frontend and backend pipeline are functional for a limited subset of the language, while broader type resolution, richer expression support, and more complete lowering are still being built out.
