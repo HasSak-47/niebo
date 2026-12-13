@@ -1,4 +1,5 @@
 pub mod clib;
+pub mod expression;
 pub mod ty_registry;
 
 use std::collections::HashMap;
@@ -206,7 +207,10 @@ impl Validator {
             .collect();
         match matches.as_slice() {
             [resolved] => Ok(resolved.clone()),
-            _ => anyhow::bail!("cannot resolve symbol `{name}` from namespace `{}`", self.current_namespace),
+            _ => anyhow::bail!(
+                "cannot resolve symbol `{name}` from namespace `{}`",
+                self.current_namespace
+            ),
         }
     }
 
@@ -408,22 +412,11 @@ impl Validator {
     /*
      * register module definitions and expand path names
      */
-    fn register_module(&mut self, module: &mut Module) -> anyhow::Result<()> {
+    fn register_module_symbol_info(&mut self, module: &mut Module) -> anyhow::Result<()> {
+        // TODO: resolve associated types and separate them from the QualifiedName
         for definition in &mut module.definitions {
             match &mut definition.kind {
-                DefinitionKind::Module(child) => self.register_module(child)?,
-                DefinitionKind::Trait(trait_) => {
-                    self.resolve_trait_declaration(trait_)?;
-                    self.ty_registry
-                        .traits
-                        .insert(definition.name.clone(), trait_.clone());
-                }
-                DefinitionKind::Type(type_shape) => {
-                    self.ty_registry.types.insert(
-                        TypeID::named(definition.name.clone()),
-                        TypeData::new(type_shape.clone()),
-                    );
-                }
+                DefinitionKind::Module(child) => self.register_module_symbol_info(child)?,
                 _ => self.register_global_definition(definition)?,
             }
         }
@@ -438,6 +431,7 @@ impl Validator {
         }
 
         // register trait implementation
+        // gotta also validate that the shape of the impl is the same as the trait def
         for trait_ in &mut module.trait_impls {
             trait_.trait_path = map[&trait_.trait_path].clone();
             if !self
@@ -468,7 +462,31 @@ impl Validator {
             self.ty_registry.type_trait_impl(&trait_);
         }
 
-        // TODO: resolve associated types and separate them from the QualifiedName
+        return Ok(());
+    }
+
+    /*
+     * register module definitions and expand path names
+     */
+    fn register_module_type_info(&mut self, module: &mut Module) -> anyhow::Result<()> {
+        for definition in &mut module.definitions {
+            match &mut definition.kind {
+                DefinitionKind::Module(child) => self.register_module_type_info(child)?,
+                DefinitionKind::Trait(trait_) => {
+                    self.resolve_trait_declaration(trait_)?;
+                    self.ty_registry
+                        .traits
+                        .insert(definition.name.clone(), trait_.clone());
+                }
+                DefinitionKind::Type(type_shape) => {
+                    self.ty_registry.types.insert(
+                        TypeID::named(definition.name.clone()),
+                        TypeData::new(type_shape.clone()),
+                    );
+                }
+                _ => {}
+            }
+        }
 
         Ok(())
     }
@@ -568,232 +586,6 @@ impl Validator {
         return Ok(());
     }
 
-    fn process_expression_ty(&mut self, exp: &mut Expression) -> anyhow::Result<()> {
-        if exp.ret_ty.is_some() {
-            return Ok(());
-        }
-        use crate::ast::expressions::ExpressionKind as EK;
-        exp.ret_ty = Some(match &mut *exp.kind {
-            EK::Literal(lit) => {
-                use crate::ast::expressions::literal::LiteralInfo as LI;
-                match lit.info {
-                    // The parser currently represents all numeric tokens as
-                    // `Integer`; preserve the type of decimal literals here
-                    // so the IR does not contain a float value with an i32
-                    // type (for example, `0.` in a struct initializer).
-                    LI::Integer { .. } if lit.data.contains('.') => TypeID::float(),
-                    LI::Integer { .. } => TypeID::int(),
-                    LI::String => TypeID::pointer(TypeID::uint_p(8)),
-                    LI::Float { .. } => TypeID::float(),
-                    LI::NullPointer => TypeID::pointer(TypeID::void()),
-                }
-            }
-            EK::Identifier(id) => {
-                let resolved = self.resolve_symbol_name(id)?;
-                let ty = self.scope.get_symbol_ty(&resolved)?;
-                *id = resolved;
-                ty
-            }
-            EK::StructInit(init) => {
-                for param in &mut init.params {
-                    self.process_expression(&mut param.1)?;
-                }
-                self.resolve_type_id(&mut init.id)?;
-                if !self.ty_registry.types.contains_key(&init.id) {
-                    anyhow::bail!("ty is not registered: {}", init.id);
-                }
-                init.id.clone()
-            }
-            EK::Call(Call { called, parameters }) => {
-                self.process_expression(called)?;
-                for param in parameters {
-                    self.process_expression(param)?;
-                }
-                if let TypeID {
-                    kind: TypeIDKind::Function(f),
-                } = called.ret_ty.clone().unwrap()
-                {
-                    *f.ret_ty.clone()
-                } else {
-                    unreachable!()
-                }
-            }
-
-            EK::Block(block) => {
-                use crate::ast::statements::StatementKind as ST;
-                self.scope.push_scope();
-                for stmt in &mut block.statements {
-                    match &mut stmt.kind {
-                        ST::Definition(def) => self.process_definition(def)?,
-                        ST::Expression(exp) => self.process_expression(exp)?,
-                        _ => {}
-                    }
-                }
-                self.scope.pop_scope();
-                match block
-                    .statements
-                    .last_mut()
-                    .map(|statement| &mut statement.kind)
-                {
-                    Some(ST::Value(Some(val))) => {
-                        self.process_expression(val)?;
-                        val.ret_ty.clone().unwrap()
-                    }
-                    _ => TypeID::void(),
-                }
-            }
-            EK::Loop(loop_) => {
-                self.process_expression(&mut loop_.body)?;
-                loop_.body.ret_ty.clone().unwrap_or(TypeID::void())
-            }
-            EK::Casting(exp, ty_id) => {
-                self.process_expression(exp)?;
-                ty_id.clone()
-            }
-            EK::Reference(reference) => {
-                self.process_expression(&mut reference.operand)?;
-                let operand_ty = reference.operand.ret_ty.clone().unwrap();
-                if reference.mutable {
-                    TypeID::mutable_reference(operand_ty)
-                } else {
-                    TypeID::reference(operand_ty)
-                }
-            }
-            EK::If(conditional) => {
-                self.process_expression(&mut conditional.condition)?;
-                self.process_expression(&mut conditional.then)?;
-                if let Some(else_) = &mut conditional.else_ {
-                    self.process_expression(else_)?;
-                    assert!(conditional.then.ret_ty == else_.ret_ty);
-                }
-
-                conditional.condition.ret_ty.clone().unwrap()
-            }
-            EK::UnaryOperation(oper) => {
-                unreachable!("unary operator: {oper:?} should have been desugared")
-            }
-            EK::BinaryOperation(oper) => {
-                unreachable!("binary operator: {oper:?} should have been desugared")
-            }
-            EK::Assignment(a, b) => {
-                self.process_expression(a)?;
-                self.process_expression(b)?;
-                if a.ret_ty.as_ref().unwrap() != b.ret_ty.as_ref().unwrap() {
-                    anyhow::bail!(
-                        "assigment {a} = {b} has different ret types '{}' != '{}'",
-                        a.ret_ty.as_ref().unwrap(),
-                        b.ret_ty.as_ref().unwrap()
-                    );
-                };
-
-                a.ret_ty.as_ref().unwrap().clone()
-            }
-            // TODO: validate that the type passed is a primitive or a pointer!
-            // also array for indexing, maybe, who knows
-            EK::Intrinsic(intrinsic) => {
-                for param in &mut intrinsic.parameters {
-                    self.process_expression(param)?;
-                }
-
-                match &mut intrinsic.kind {
-                    IntrinsicKind::Copy => intrinsic.parameters[0].clone().ret_ty.unwrap(),
-
-                    IntrinsicKind::Eq { .. }
-                    | IntrinsicKind::NEq { .. }
-                    | IntrinsicKind::LEq { .. }
-                    | IntrinsicKind::GEq { .. }
-                    | IntrinsicKind::Les { .. }
-                    | IntrinsicKind::Gre { .. } => TypeID::bool(),
-
-                    IntrinsicKind::Neg
-                    | IntrinsicKind::Add
-                    | IntrinsicKind::Sub
-                    | IntrinsicKind::Mul
-                    | IntrinsicKind::Div
-                    | IntrinsicKind::Mod => intrinsic.parameters[0].clone().ret_ty.unwrap(),
-
-                    IntrinsicKind::IndexPtr => {
-                        if let TypeIDKind::Pointer(p) =
-                            intrinsic.parameters[0].clone().ret_ty.unwrap().kind
-                        {
-                            // `index_ptr` computes an address, so its result is a
-                            // reference to the pointee rather than the pointee
-                            // value itself.  Keeping the reference here is
-                            // important for lowering: the surrounding trait
-                            // method returns `&T`, and LLVM must therefore emit
-                            // `ret ptr`, not load and return an `i32`.
-                            TypeID::reference(*p)
-                        } else if let TypeIDKind::MutablePointer(p) =
-                            intrinsic.parameters[0].clone().ret_ty.unwrap().kind
-                        {
-                            TypeID::reference(*p)
-                        } else {
-                            unreachable!()
-                        }
-                    }
-
-                    IntrinsicKind::Deref => {
-                        match intrinsic.parameters[0].clone().ret_ty.unwrap().kind {
-                            // separeted because when I track mutable status they behave differently
-                            TypeIDKind::Pointer(p) | TypeIDKind::Reference(p) => *p,
-                            TypeIDKind::MutablePointer(p) | TypeIDKind::MutableReference(p) => *p,
-                            _ => unreachable!(),
-                        }
-                    }
-                    IntrinsicKind::PrimitiveCoersion(ty_id) => ty_id.clone(),
-                    td => todo!("{td:?}"),
-                }
-            }
-            EK::While(while_) => {
-                unreachable!("")
-            }
-            EK::TraitCall(call) => {
-                for exp in &mut call.params {
-                    self.process_expression(exp)?;
-                }
-                self.ty_registry.determine_type_of_trait_call(call);
-                *self
-                    .ty_registry
-                    .type_data(&call.self_)
-                    .trait_data(&call.trait_name)
-                    .unwrap()
-                    .methods
-                    .get(&call.method)
-                    .unwrap()
-                    .ty
-                    .ret_ty
-                    .clone()
-            }
-
-            EK::MemberAccess(access) => {
-                self.process_expression(&mut access.object)?;
-                let ty = access.object.ret_ty.clone().unwrap();
-                let ty_data = self.ty_registry.type_data(&ty);
-                match &ty_data.shape.kind {
-                    TypeKind::Struct(f) => {
-                        let mut t = TypeID::void();
-                        let mut found = false;
-                        for (name, ty) in &f.members {
-                            if *name == access.member.ident {
-                                t = ty.clone();
-                                found = true
-                            }
-                        }
-
-                        if !found {
-                            panic!();
-                        }
-                        t
-                    }
-                    td => todo!("{:?}\n{td:?}", access.object),
-                }
-            }
-            td => todo!("{td:?}"),
-        });
-
-        return Ok(());
-    }
-
     fn process_definition(&mut self, def: &mut Definition) -> anyhow::Result<()> {
         use crate::ast::DefinitionKind as DK;
         let definition_name = def.name.clone();
@@ -867,17 +659,14 @@ impl Validator {
         use crate::ast::DefinitionKind as DK;
         let name = def.name.clone();
         match &def.kind {
-            DK::Type(ty_def) => {
-                let ty = TypeID::named(name);
-                self.ty_registry.register_type(ty, ty_def.clone());
-            }
             DK::FunctionDefinition(func) => {
                 self.scope.register_function(&name, &func.decl);
             }
             DK::FunctionC(func) => {
                 self.scope.register_c_function(&name, &func);
             }
-            DK::Trait(_) | DK::Module(_) => {}
+            // do nothing they are registered in a previous pass
+            DK::Trait(_) | DK::Module(_) | DK::Type(_) => {}
             td => todo!("{td:?}"),
         }
         return Ok(());
@@ -889,9 +678,14 @@ impl Validator {
         ccache: &mut CCache<'a>,
     ) -> anyhow::Result<IRGenerator> {
         for dependency in project.external_projects.values_mut() {
-            self.register_module(&mut dependency.root_module)?;
+            self.register_module_type_info(&mut dependency.root_module)?;
         }
-        self.register_module(&mut project.root_module)?;
+        self.register_module_type_info(&mut project.root_module)?;
+
+        for dependency in project.external_projects.values_mut() {
+            self.register_module_symbol_info(&mut dependency.root_module)?;
+        }
+        self.register_module_symbol_info(&mut project.root_module)?;
 
         self.current_namespace = QualifiedName::from(project.name.clone());
         self.current_imports = project
@@ -1028,7 +822,7 @@ mod tests {
         });
         let mut validator = Validator::new();
 
-        validator.register_module(&mut module)?;
+        validator.register_module_type_info(&mut module)?;
 
         let registered = &validator.ty_registry.traits[&QualifiedName::from("Convert")];
         assert_eq!(
