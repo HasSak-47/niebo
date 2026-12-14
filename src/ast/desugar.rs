@@ -1,9 +1,9 @@
 use crate::ast::{
-    expressions::{block::Block, ExpressionKind},
+    Definition, DefinitionKind, Expression,
+    expressions::{ExpressionKind, block::Block},
     module::Module,
     project::Project,
     statements::{Statement, StatementKind},
-    Definition, DefinitionKind, Expression,
 };
 
 /// Lowers surface syntax that the validator should never need to understand.
@@ -169,10 +169,10 @@ fn expression(expression: &mut Expression) {
 mod tests {
     use super::*;
     use crate::ast::expressions::{
+        ExpressionKind,
         intrinsic::IntrinsicKind,
         loops::WhileLoop,
         operations::{BinaryOperator, UnaryOperator},
-        ExpressionKind,
     };
 
     #[test]

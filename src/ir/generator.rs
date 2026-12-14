@@ -105,6 +105,11 @@ fn collect(
             _ => {}
         }
     }
+    for implementation in &module.impls {
+        for def in &implementation.definitions {
+            collect_impl_definition(def, &implementation.target, registry, output, bodies)?;
+        }
+    }
     for implementation in &module.trait_impls {
         for def in &implementation.definitions {
             let declaration = trait_declaration_name(&implementation.trait_path);
@@ -548,6 +553,15 @@ impl<'a> FunctionLowerer<'a> {
                     .collect::<Result<_>>()?;
                 let target = match &*call.called.kind {
                     ExpressionKind::Identifier(name) => CallTarget::Direct(name.clone()),
+                    ExpressionKind::Associated(owner, member) => {
+                        let TypeIDKind::Named(owner) = &owner.kind else {
+                            bail!("associated call owner `{owner}` is not a named type")
+                        };
+                        let method = member
+                            .last()
+                            .ok_or_else(|| anyhow::anyhow!("associated call has no method name"))?;
+                        CallTarget::Direct(owner.joined(method.clone()))
+                    }
                     _ => match self.value(&call.called)? {
                         Value::Slot(id) => CallTarget::Indirect(id),
                         _ => bail!("indirect call target is not stored in a slot"),

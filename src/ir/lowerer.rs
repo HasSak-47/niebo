@@ -58,13 +58,17 @@ impl<'ctx> Lowerer<'ctx> {
 
         for ir in &input.functions {
             let n = ir.decl.name.to_string();
-            let f = if let Some(f) = funcs.get(&n) {
-                *f
-            } else {
+            if !funcs.contains_key(&n) {
                 let f = module.add_function(&n, self.function_type(&ir.decl)?, None);
                 funcs.insert(n, f);
-                f
-            };
+            }
+        }
+
+        for ir in &input.functions {
+            let n = ir.decl.name.to_string();
+            let f = *funcs
+                .get(&n)
+                .with_context(|| format!("missing function `{n}`"))?;
             self.lower_function(f, ir, &funcs, &strings)?;
         }
 
@@ -330,10 +334,9 @@ impl<'ctx> Lowerer<'ctx> {
                     return self.intrinsic(b, x, &vals, ty);
                 }
                 let c = match target {
-                    CallTarget::Direct(n) => match f.get(&n.to_string()) {
-                        Some(c) => *c,
-                        None => unreachable!(),
-                    },
+                    CallTarget::Direct(n) => *f
+                        .get(&n.to_string())
+                        .with_context(|| format!("missing function `{n}`"))?,
                     _ => unreachable!(),
                 };
                 //  variadic arguments must be promoted lol
@@ -576,7 +579,7 @@ impl<'ctx> Lowerer<'ctx> {
             }
             Value::Function(n) => f
                 .get(&n.to_string())
-                .context("missing function")?
+                .with_context(|| format!("missing function `{n}`"))?
                 .as_global_value()
                 .as_pointer_value()
                 .into(),

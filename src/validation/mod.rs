@@ -14,6 +14,7 @@ use crate::{
         module::Module,
         project::Project,
     },
+    compile_unit::CompileUnit,
     general::{
         naming::QualifiedName,
         types::{
@@ -22,7 +23,6 @@ use crate::{
             typeshape::{TypeKind, TypeShape},
         },
     },
-    ir::generator::IRGenerator,
     validation::{clib::CCache, ty_registry::*},
 };
 
@@ -344,6 +344,9 @@ impl Validator {
                 }
                 *ty = self.resolve_associated_type_id(associated)?;
             }
+            TypeIDKind::SelfT if self.self_.is_some() => {
+                *ty = self.self_.clone().unwrap();
+            }
             TypeIDKind::Template(_) => {}
             _ => {}
         }
@@ -465,6 +468,59 @@ impl Validator {
         return Ok(());
     }
 
+    fn process_module_implementations(&mut self, module: &mut Module) -> anyhow::Result<()> {
+        for implementation in &mut module.impls {
+            let mut target = TypeID::named(implementation.target.clone());
+            self.resolve_type_id(&mut target)?;
+            let target_name = if let TypeIDKind::Named(name) = &target.kind {
+                implementation.target = name.clone();
+                name.clone()
+            } else {
+                anyhow::bail!("inherent implementation target `{target}` is not a named type")
+            };
+            self.self_ = Some(target.clone());
+
+            for definition in &mut implementation.definitions {
+                self.process_definition(definition)?;
+
+                if let DefinitionKind::FunctionDefinition(function) = &definition.kind {
+                    let method_name = definition
+                        .name
+                        .last()
+                        .ok_or_else(|| anyhow::anyhow!("method definition has no name"))?
+                        .ident
+                        .clone();
+                    let TypeIDKind::Function(function_type) = function.decl.into_type().kind else {
+                        unreachable!("function declaration did not produce a function type")
+                    };
+
+                    self.ty_registry
+                        .types
+                        .get_mut(&target)
+                        .ok_or_else(|| anyhow::anyhow!("type `{target}` is not registered"))?
+                        .methods
+                        .insert(method_name.clone(), function_type);
+
+                    let symbol_name = target_name.joined(method_name);
+                    self.scope.register_function(&symbol_name, &function.decl);
+                }
+            }
+
+            self.self_ = None;
+        }
+
+        for definition in &mut module.definitions {
+            if let DefinitionKind::Module(child) = &mut definition.kind {
+                let previous_namespace =
+                    std::mem::replace(&mut self.current_namespace, definition.name.clone());
+                self.process_module_implementations(child)?;
+                self.current_namespace = previous_namespace;
+            }
+        }
+
+        Ok(())
+    }
+
     /*
      * register module definitions and expand path names
      */
@@ -535,6 +591,7 @@ impl Validator {
             EK::Literal(_) => ValueKind::Value,
             EK::StructInit(_) => ValueKind::Value,
             EK::Call(_) => ValueKind::Value,
+            EK::Associated(_, _) => ValueKind::Value,
             EK::Reference(_) => ValueKind::Place,
             EK::Block(_) => ValueKind::Value,
             EK::If(_) => ValueKind::Value,
@@ -570,6 +627,9 @@ impl Validator {
                 if let Some(return_ty) = &mut func.decl.return_ty {
                     self.resolve_type_id(return_ty)?;
                 }
+
+                self.scope.register_function(&definition_name, &func.decl);
+
                 self.scope.push_scope();
                 for (name, ty) in &func.decl.parameters {
                     self.scope.register_local(&name.into(), ty.clone());
@@ -648,7 +708,7 @@ impl Validator {
         mut self,
         mut project: Project,
         ccache: &mut CCache<'a>,
-    ) -> anyhow::Result<IRGenerator> {
+    ) -> anyhow::Result<CompileUnit> {
         for dependency in project.external_projects.values_mut() {
             self.register_module_type_info(&mut dependency.root_module)?;
         }
@@ -668,8 +728,6 @@ impl Validator {
             .map(|import| import.path.clone())
             .collect();
 
-        // TODO: Resolve associated expressions and types
-
         for import in &project.root_module.imports {
             if import.c_import {
                 let header = import.path.v[0].ident.clone();
@@ -684,15 +742,12 @@ impl Validator {
                 self.process_definition(def)?;
             }
         }
+        self.process_module_implementations(&mut project.root_module)?;
         for def in &mut project.root_module.definitions {
             self.process_definition(def)?;
         }
 
-        return Ok(IRGenerator {
-            ty_registry: self.ty_registry,
-            scope: self.scope,
-            project,
-        });
+        return Ok(CompileUnit::new(self.ty_registry, self.scope, project));
     }
 }
 
@@ -753,6 +808,19 @@ mod tests {
             resolved.last().unwrap().template_spec,
             vec![TypeID::template("T".into())]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_self_to_the_current_method_type() -> anyhow::Result<()> {
+        let mut validator = Validator::new();
+        let current_type = TypeID::named(QualifiedName::from("test_project::Data"));
+        validator.self_ = Some(current_type.clone());
+
+        let mut ty = TypeID::mutable_pointer(TypeID::self_());
+        validator.resolve_type_id(&mut ty)?;
+
+        assert_eq!(ty, TypeID::mutable_pointer(current_type));
         Ok(())
     }
 

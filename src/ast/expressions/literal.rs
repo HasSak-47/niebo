@@ -25,7 +25,7 @@ impl Display for Literal {
         if let LiteralInfo::String = self.info {
             write!(f, "{:?}", self.data)?;
         } else {
-            write!(f, "{:?}", self.data)?;
+            write!(f, "{}", self.data)?;
         }
 
         return Ok(());

@@ -13,6 +13,7 @@ use std::fmt::Display;
 
 use crate::{
     ast::{
+        SourceInfo,
         expressions::{
             block::Block,
             call::Call,
@@ -25,7 +26,6 @@ use crate::{
             operations::{BinaryOperation, BinaryOperator, UnaryOperation, UnaryOperator},
             reference::Reference,
         },
-        SourceInfo,
     },
     general::{
         naming::{QualifiedName, QualifiedNameSegment},

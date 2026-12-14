@@ -26,7 +26,7 @@ impl Validator {
             return Ok(());
         }
         use crate::ast::expressions::ExpressionKind as EK;
-        exp.ret_ty = Some(match &mut *exp.kind {
+        let ret_ty = match &mut *exp.kind {
             EK::Literal(lit) => {
                 use crate::ast::expressions::literal::LiteralInfo as LI;
                 match lit.info {
@@ -70,6 +70,25 @@ impl Validator {
                 } else {
                     unreachable!()
                 }
+            }
+            EK::Associated(owner, member) => {
+                self.resolve_type_id(owner)?;
+                let method_name = member
+                    .last()
+                    .ok_or_else(|| anyhow::anyhow!("associated expression has no member name"))?;
+                let ty = self.ty_registry.type_data(owner);
+                ty.methods
+                    .get(&method_name.ident)
+                    .map(|function| TypeID {
+                        kind: TypeIDKind::Function(function.clone()),
+                    })
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "associated method `{}` is not defined for `{}`",
+                            member,
+                            owner
+                        )
+                    })?
             }
 
             EK::Block(block) => {
@@ -241,9 +260,10 @@ impl Validator {
                     td => todo!("{:?}\n{td:?}", access.object),
                 }
             }
-            td => todo!("{td:?}"),
-        });
+            td => todo!("{td}"),
+        };
 
+        exp.ret_ty = Some(ret_ty);
         return Ok(());
     }
 }

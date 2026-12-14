@@ -2,14 +2,14 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{
     ast::{
+        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Variable,
+        Visibility,
         expressions::{
-            block::Block, intrinsic::IntrinsicKind, Expression, ExpressionKind, TraitCall,
+            Expression, ExpressionKind, TraitCall, block::Block, intrinsic::IntrinsicKind,
         },
         function::{FunctionC, FunctionDeclaration},
         module::Module,
         statements::{Statement, StatementKind},
-        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Variable,
-        Visibility,
     },
     general::types::typeshape::{TypeKind, TypeShape},
 };

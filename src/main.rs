@@ -60,8 +60,9 @@ fn main() -> anyhow::Result<()> {
     let v = Validator::new();
     let clang = Clang::new().unwrap();
     let mut c_cache = CCache::new(&clang)?;
-    let mut generator = v.process_project(project, &mut c_cache)?;
-    generator.compiler_pass()?;
+
+    let compile_unit = v.process_project(project, &mut c_cache)?;
+    let generator = compile_unit.compiler_pass()?;
 
     let ir_path = output_path(&cli.out, &project_name, "proc.nb");
     fs::write(&ir_path, generator.project.root_module.to_string())?;

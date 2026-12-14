@@ -291,6 +291,7 @@ impl TypeRegistry {
                 ) {
                     continue;
                 }
+
                 let pattern = substitute_trait_name(&implementation.pattern, &substitutions);
                 let mut implementation = substitute_trait_data(implementation, &substitutions);
                 implementation.pattern = pattern.clone();
