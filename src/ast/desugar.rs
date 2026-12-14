@@ -1,9 +1,9 @@
 use crate::ast::{
-    Definition, DefinitionKind, Expression,
-    expressions::{ExpressionKind, block::Block},
+    expressions::{block::Block, ExpressionKind},
     module::Module,
     project::Project,
     statements::{Statement, StatementKind},
+    Definition, DefinitionKind, Expression,
 };
 
 /// Lowers surface syntax that the validator should never need to understand.
@@ -169,9 +169,10 @@ fn expression(expression: &mut Expression) {
 mod tests {
     use super::*;
     use crate::ast::expressions::{
-        ExpressionKind,
+        intrinsic::IntrinsicKind,
         loops::WhileLoop,
         operations::{BinaryOperator, UnaryOperator},
+        ExpressionKind,
     };
 
     #[test]
@@ -209,11 +210,18 @@ mod tests {
 
         super::expression(&mut expression);
 
-        let ExpressionKind::UnaryOperation(deref) = &*expression.kind else {
+        let ExpressionKind::Intrinsic(deref) = &*expression.kind else {
             panic!()
         };
-        assert_eq!(deref.operator, UnaryOperator::Deref);
-        let ExpressionKind::TraitCall(call) = &*deref.operand.kind else {
+        assert_eq!(deref.kind, IntrinsicKind::Deref);
+        assert_eq!(deref.parameters.len(), 1);
+        let ExpressionKind::TraitCall(deref_call) = &*deref.parameters[0].kind else {
+            panic!()
+        };
+        assert_eq!(deref_call.trait_name.to_string(), "core::traits::Deref");
+        assert_eq!(deref_call.method, "deref");
+        assert_eq!(deref_call.params.len(), 1);
+        let ExpressionKind::TraitCall(call) = &*deref_call.params[0].kind else {
             panic!()
         };
         assert_eq!(call.trait_name.to_string(), "core::traits::Index");

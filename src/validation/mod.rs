@@ -555,34 +555,6 @@ impl Validator {
         self.process_expression_ty(exp)?;
         self.process_expression_value(exp)?;
 
-        // simple inlining for the bullshit case for noops
-        // note for the future
-        // I SHOULD KEEP TRACK OF THE FUNCTION DECLARATION FOR INLINING
-        match &*exp.kind {
-            ExpressionKind::TraitCall(call) => {
-                let method = self
-                    .ty_registry
-                    .type_data(&call.self_)
-                    .trait_data(&call.trait_name)
-                    .unwrap()
-                    .methods
-                    .get(&call.method)
-                    .unwrap()
-                    .clone();
-
-                if method
-                    .attr
-                    .iter()
-                    .find(|a| a.name.get(0).ident == "noop")
-                    .is_some()
-                {
-                    assert_eq!(call.params.len(), 1);
-                    *exp = call.params[0].clone();
-                }
-            }
-            _ => {}
-        }
-
         return Ok(());
     }
 

@@ -13,7 +13,6 @@ use std::fmt::Display;
 
 use crate::{
     ast::{
-        SourceInfo,
         expressions::{
             block::Block,
             call::Call,
@@ -26,6 +25,7 @@ use crate::{
             operations::{BinaryOperation, BinaryOperator, UnaryOperation, UnaryOperator},
             reference::Reference,
         },
+        SourceInfo,
     },
     general::{
         naming::{QualifiedName, QualifiedNameSegment},
@@ -85,18 +85,21 @@ impl Display for ExpressionKind {
             ExpressionKind::StructInit(a) => write!(f, "{}", a),
             ExpressionKind::Casting(a, b) => write!(f, "({} as {})", a, b),
             ExpressionKind::Associated(a, b) => write!(f, "{}::{}", a, b),
-            ExpressionKind::TraitCall(call) => write!(
-                f,
-                "<Self as {}>::{}({})",
-                call.trait_name,
-                call.method,
-                call.params
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            ExpressionKind::TraitCall(call) => write!(f, "{call}"),
         }
+    }
+}
+
+impl Display for TraitCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<Self as {}>::{}(", self.trait_name, self.method)?;
+        for (index, param) in self.params.iter().enumerate() {
+            if index != 0 {
+                write!(f, ", ")?;
+            }
+            write!(f, "{param}")?;
+        }
+        write!(f, ")")
     }
 }
 

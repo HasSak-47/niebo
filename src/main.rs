@@ -15,6 +15,7 @@ use crate::{
 use pretty_env_logger::init_custom_env;
 
 mod ast;
+mod compile_unit;
 mod general;
 mod ir;
 mod parser;
@@ -59,7 +60,9 @@ fn main() -> anyhow::Result<()> {
     let v = Validator::new();
     let clang = Clang::new().unwrap();
     let mut c_cache = CCache::new(&clang)?;
-    let generator = v.process_project(project, &mut c_cache)?;
+    let mut generator = v.process_project(project, &mut c_cache)?;
+    generator.compiler_pass()?;
+
     let ir_path = output_path(&cli.out, &project_name, "proc.nb");
     fs::write(&ir_path, generator.project.root_module.to_string())?;
 

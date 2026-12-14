@@ -2,12 +2,14 @@ use std::fmt::{self, Display, Formatter};
 
 use crate::{
     ast::{
-        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Variable,
-        Visibility,
-        expressions::{Expression, ExpressionKind, block::Block, intrinsic::IntrinsicKind},
+        expressions::{
+            block::Block, intrinsic::IntrinsicKind, Expression, ExpressionKind, TraitCall,
+        },
         function::{FunctionC, FunctionDeclaration},
         module::Module,
         statements::{Statement, StatementKind},
+        Definition, DefinitionKind, Implementation, Import, TraitImplementation, Variable,
+        Visibility,
     },
     general::types::typeshape::{TypeKind, TypeShape},
 };
@@ -487,15 +489,7 @@ impl SourceFormatter for Expression {
             }
             ExpressionKind::Casting(value, ty) => write!(f, "{} as {ty}", value.source(depth)),
             ExpressionKind::Associated(ty, name) => write!(f, "{ty}::{name}"),
-            ExpressionKind::TraitCall(call) => {
-                write!(
-                    f,
-                    "<{} as {}>::{}(",
-                    call.self_, call.trait_name, call.method
-                )?;
-                format_expressions(f, &call.params, depth)?;
-                write!(f, ")")
-            }
+            ExpressionKind::TraitCall(call) => call.fmt_source(f, depth),
             ExpressionKind::Literal(value) => {
                 if matches!(
                     value.info,
@@ -508,6 +502,18 @@ impl SourceFormatter for Expression {
             }
             ExpressionKind::Identifier(value) => Display::fmt(value, f),
         }
+    }
+}
+
+impl SourceFormatter for TraitCall {
+    fn fmt_source(&self, f: &mut Formatter<'_>, depth: usize) -> fmt::Result {
+        write!(
+            f,
+            "<{} as {}>::{}(",
+            self.self_, self.trait_name, self.method
+        )?;
+        format_expressions(f, &self.params, depth)?;
+        write!(f, ")")
     }
 }
 

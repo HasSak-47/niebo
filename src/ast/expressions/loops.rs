@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-use crate::ast::expressions::{ExpressionKind, conditional::ConditionalBuilder};
+use crate::ast::expressions::{conditional::ConditionalBuilder, ExpressionKind};
 
 use super::Expression;
 
